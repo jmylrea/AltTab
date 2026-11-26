@@ -1,0 +1,224 @@
+local _, NS = ...
+local Theme = NS.Theme
+
+local Page = {}
+
+local SLOTS = {
+	{ id = 1,  name = "Head",      icon = "Head" },
+	{ id = 2,  name = "Neck",      icon = "Neck" },
+	{ id = 3,  name = "Shoulder",  icon = "Shoulder" },
+	{ id = 15, name = "Back",      icon = "Chest" },
+	{ id = 5,  name = "Chest",     icon = "Chest" },
+	{ id = 9,  name = "Wrist",     icon = "Wrists" },
+	{ id = 10, name = "Hands",     icon = "Hands" },
+	{ id = 6,  name = "Waist",     icon = "Waist" },
+	{ id = 7,  name = "Legs",      icon = "Legs" },
+	{ id = 8,  name = "Feet",      icon = "Feet" },
+	{ id = 11, name = "Finger 1",  icon = "Finger" },
+	{ id = 12, name = "Finger 2",  icon = "Finger" },
+	{ id = 13, name = "Trinket 1", icon = "Trinket" },
+	{ id = 14, name = "Trinket 2", icon = "Trinket" },
+	{ id = 16, name = "Main Hand", icon = "MainHand" },
+	{ id = 17, name = "Off Hand",  icon = "SecondaryHand" },
+	{ id = 18, name = "Ranged",    icon = "Ranged" },
+	{ id = 4,  name = "Shirt",     icon = "Shirt" },
+	{ id = 19, name = "Tabard",    icon = "Tabard" },
+}
+
+local LABEL_W = 104
+local COL_W   = 48
+local ROW_H   = 38
+
+function Page:Create(parent)
+	local f = CreateFrame("Frame", nil, parent)
+
+	local card = CreateFrame("Frame", nil, f)
+	card:SetAllPoints(f)
+	NS:ApplySolidBG(card, Theme.BG_CARD)
+	NS:ApplyBorder(card, Theme.BORDER)
+
+	-- Character Column Header Bar
+	local headerBar = CreateFrame("Frame", nil, card)
+	headerBar:SetPoint("TOPLEFT", card, "TOPLEFT", 1, -1)
+	headerBar:SetPoint("TOPRIGHT", card, "TOPRIGHT", -1, -1)
+	headerBar:SetHeight(48)
+	NS:ApplySolidBG(headerBar, Theme.BG_HEADER)
+
+	local hDiv = headerBar:CreateTexture(nil, "BORDER")
+	hDiv:SetTexture("Interface\\Buttons\\WHITE8x8")
+	hDiv:SetVertexColor(Theme.BORDER[1], Theme.BORDER[2], Theme.BORDER[3], Theme.BORDER[4])
+	hDiv:SetPoint("BOTTOMLEFT", headerBar, "BOTTOMLEFT", 0, 0)
+	hDiv:SetPoint("BOTTOMRIGHT", headerBar, "BOTTOMRIGHT", 0, 0)
+	hDiv:SetHeight(1)
+
+	local slotTitle = NS:CreateText(headerBar, 11, Theme.TEXT_DIM, "LEFT")
+	slotTitle:SetPoint("LEFT", headerBar, "LEFT", 12, 0)
+	slotTitle:SetText("SLOT")
+
+	f.headerBar = headerBar
+	f.charHeaders = {}
+
+	local scrollWrap = NS:CreateScrollContainer(card)
+	scrollWrap:SetPoint("TOPLEFT", headerBar, "BOTTOMLEFT", 0, -2)
+	scrollWrap:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -2, 2)
+	f.scrollWrap = scrollWrap
+	f.rows = {}
+
+	self.ui = f
+	return f
+end
+
+function Page:Refresh()
+	local f = self.ui
+	if not f then return end
+
+	local chars = NS:GetSortedCharacters("level", false)
+
+	-- Column headers (all characters automatically shown)
+	for _, h in ipairs(f.charHeaders) do h:Hide() end
+	for cIdx, char in ipairs(chars) do
+		local h = f.charHeaders[cIdx]
+		if not h then
+			h = CreateFrame("Button", nil, f.headerBar)
+			h:SetSize(COL_W, 44)
+			h.name = NS:CreateText(h, 10, Theme.TEXT_PRIMARY, "CENTER")
+			h.name:SetPoint("TOP", 0, -6)
+			h.name:SetWidth(COL_W - 2)
+			h.ilvl = NS:CreateText(h, 10, Theme.GOLD, "CENTER")
+			h.ilvl:SetPoint("BOTTOM", 0, 6)
+			f.charHeaders[cIdx] = h
+		end
+		h:ClearAllPoints()
+		h:SetPoint("TOPLEFT", f.headerBar, "TOPLEFT", LABEL_W + (cIdx - 1) * COL_W, -2)
+		local short = (char.name:match("^(%S+)") or char.name):sub(1, 7)
+		h.name:SetText(NS:ColorizeClass(short, char.classFile))
+		h.ilvl:SetText((char.avgItemLevel and char.avgItemLevel > 0) and string.format("%.0f", char.avgItemLevel) or "--")
+		h:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+			GameTooltip:AddLine(NS:ColorizeClass(char.name, char.classFile))
+			GameTooltip:AddLine(string.format("Level %d %s %s", char.level or 1, char.raceName or "", char.className or ""), 0.85, 0.88, 0.92)
+			if char.avgItemLevel and char.avgItemLevel > 0 then
+				GameTooltip:AddLine(string.format("Avg iLvl: %.1f", char.avgItemLevel), 1, 0.84, 0.25)
+			end
+			GameTooltip:Show()
+		end)
+		h:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		h:SetScript("OnClick", function() NS:InspectCharacter(char.guid, "containers") end)
+		h:Show()
+	end
+
+	-- Equipment Matrix Rows
+	local y = 0
+	for rIdx, slotInfo in ipairs(SLOTS) do
+		local row = f.rows[rIdx]
+		if not row then
+			row = CreateFrame("Frame", nil, f.scrollWrap.content)
+			row:SetHeight(ROW_H)
+			row.bg = NS:ApplySolidBG(row, Theme.BG_ROW_ALT)
+			row.label = NS:CreateText(row, 11, Theme.TEXT_MUTED, "LEFT")
+			row.label:SetPoint("LEFT", row, "LEFT", 12, 0)
+			row.label:SetWidth(LABEL_W - 16)
+			row.cells = {}
+			f.rows[rIdx] = row
+		end
+		row:ClearAllPoints()
+		row:SetPoint("TOPLEFT", f.scrollWrap.content, "TOPLEFT", 0, -y)
+		row:SetPoint("TOPRIGHT", f.scrollWrap.content, "TOPRIGHT", 0, -y)
+		row.bg:SetVertexColor(Theme.BG_ROW_ALT[1], Theme.BG_ROW_ALT[2], Theme.BG_ROW_ALT[3], (rIdx % 2 == 0) and 0.45 or 0.14)
+		row.label:SetText(slotInfo.name)
+
+		for cIdx, char in ipairs(chars) do
+			local btn = row.cells[cIdx]
+			if not btn then
+				btn = CreateFrame("Button", nil, row)
+				btn:SetSize(32, 32)
+				btn.bg = NS:ApplySolidBG(btn, Theme.BG_INPUT)
+				btn.border = NS:ApplyBorder(btn, Theme.BORDER_SUBTLE)
+				btn.icon = btn:CreateTexture(nil, "ARTWORK")
+				btn.icon:SetPoint("TOPLEFT", 2, -2)
+				btn.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+				btn.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+				btn.ilvl = NS:CreateText(btn, 9, Theme.TEXT_PRIMARY, "RIGHT")
+				btn.ilvl:SetPoint("BOTTOMRIGHT", -2, 2)
+
+				btn:SetScript("OnEnter", function(self)
+					if not self.itemLink and not self.itemID then return end
+					GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+					if self.itemLink then
+						GameTooltip:SetHyperlink(self.itemLink)
+					else
+						GameTooltip:SetHyperlink("item:" .. self.itemID .. ":0:0:0:0:0:0:0")
+					end
+					GameTooltip:Show()
+				end)
+				btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+				btn:SetScript("OnClick", function(self, mouseBtn)
+					if mouseBtn ~= "LeftButton" then return end
+					local link = self.itemLink or (self.itemID and select(2, C_Item.GetItemInfo(self.itemID)))
+					if not link then return end
+					if IsControlKeyDown() then
+						DressUpItemLink(link)
+					elseif IsShiftKeyDown() then
+						local chat = ChatEdit_GetLastActiveWindow()
+						if chat and chat:IsShown() then chat:Insert(link) end
+					end
+				end)
+				row.cells[cIdx] = btn
+			end
+
+			btn:ClearAllPoints()
+			btn:SetPoint("LEFT", row, "LEFT", LABEL_W + (cIdx - 1) * COL_W + 8, 0)
+
+			local item = char.equipment and char.equipment[slotInfo.id]
+			if item and (item.link or item.id) then
+				btn.itemID = item.id
+				btn.itemLink = item.link
+				local tex = item.icon or C_Item.GetItemIconByID(item.id or item.link) or select(5, C_Item.GetItemInfoInstant(item.id or item.link))
+				btn.icon:SetTexture(tex or ("Interface\\PaperDoll\\UI-PaperDoll-Slot-" .. slotInfo.icon))
+				btn.icon:SetAlpha(1)
+
+				local _, _, q, ilvl = C_Item.GetItemInfo(item.link or item.id)
+				q = q or item.quality or 1
+				ilvl = (item.link and C_Item.GetDetailedItemLevelInfo and C_Item.GetDetailedItemLevelInfo(item.link)) or ilvl or item.ilvl or 0
+				btn.ilvl:SetText(ilvl > 0 and tostring(ilvl) or "")
+				if q >= 2 then
+					local r, g, b = C_Item.GetItemQualityColor(q)
+					btn.border:SetColor({ r, g, b, 0.9 })
+				else
+					btn.border:SetColor(Theme.BORDER)
+				end
+			else
+				btn.itemID = nil
+				btn.itemLink = nil
+				btn.icon:SetTexture("Interface\\PaperDoll\\UI-PaperDoll-Slot-" .. slotInfo.icon)
+				btn.icon:SetAlpha(0.28)
+				btn.ilvl:SetText("")
+				btn.border:SetColor(Theme.BORDER_SUBTLE)
+			end
+			btn:Show()
+		end
+
+		for cIdx = #chars + 1, #row.cells do
+			row.cells[cIdx]:Hide()
+		end
+		row:Show()
+		y = y + ROW_H
+	end
+
+	f.scrollWrap:UpdateScroll(y + 8)
+end
+
+-- Live refresh when uncached alt items finish loading from the server
+local pendingRefresh = false
+NS:RegisterEvent("GET_ITEM_INFO_RECEIVED", function()
+	if pendingRefresh or not Page.ui or not Page.ui:IsShown() then return end
+	pendingRefresh = true
+	C_Timer.After(0.25, function()
+		pendingRefresh = false
+		if Page.ui and Page.ui:IsShown() then
+			Page:Refresh()
+		end
+	end)
+end)
+
+NS:RegisterPage("equipment", Page)

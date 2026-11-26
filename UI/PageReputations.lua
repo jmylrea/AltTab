@@ -1,0 +1,170 @@
+local _, NS = ...
+local Theme = NS.Theme
+
+local Page = {}
+
+local STANDING_COLORS = {
+	[1] = { 0.70, 0.15, 0.15 }, -- Hated
+	[2] = { 0.88, 0.22, 0.22 }, -- Hostile
+	[3] = { 0.85, 0.50, 0.18 }, -- Unfriendly
+	[4] = { 0.85, 0.75, 0.20 }, -- Neutral
+	[5] = { 0.15, 0.75, 0.35 }, -- Friendly
+	[6] = { 0.00, 0.80, 0.65 }, -- Honored
+	[7] = { 0.65, 0.40, 0.95 }, -- Revered
+	[8] = { 0.00, 0.85, 0.61 }, -- Exalted
+}
+
+local STANDING_SHORT = {
+	[1] = "Hat", [2] = "Hos", [3] = "Unf", [4] = "Neu",
+	[5] = "Fri", [6] = "Hon", [7] = "Rev", [8] = "Exa",
+}
+
+local LABEL_W = 190
+local COL_W   = 62
+local ROW_H   = 28
+
+function Page:Create(parent)
+	local f = CreateFrame("Frame", nil, parent)
+
+	local card = CreateFrame("Frame", nil, f)
+	card:SetAllPoints(f)
+	NS:ApplySolidBG(card, Theme.BG_CARD)
+	NS:ApplyBorder(card, Theme.BORDER)
+
+	local headerBar = CreateFrame("Frame", nil, card)
+	headerBar:SetPoint("TOPLEFT", card, "TOPLEFT", 1, -1)
+	headerBar:SetPoint("TOPRIGHT", card, "TOPRIGHT", -1, -1)
+	headerBar:SetHeight(34)
+	NS:ApplySolidBG(headerBar, Theme.BG_HEADER)
+
+	local hDiv = headerBar:CreateTexture(nil, "BORDER")
+	hDiv:SetTexture("Interface\\Buttons\\WHITE8x8")
+	hDiv:SetVertexColor(Theme.BORDER[1], Theme.BORDER[2], Theme.BORDER[3], Theme.BORDER[4])
+	hDiv:SetPoint("BOTTOMLEFT", headerBar, "BOTTOMLEFT", 0, 0)
+	hDiv:SetPoint("BOTTOMRIGHT", headerBar, "BOTTOMRIGHT", 0, 0)
+	hDiv:SetHeight(1)
+
+	local title = NS:CreateText(headerBar, 11, Theme.TEXT_DIM, "LEFT")
+	title:SetPoint("LEFT", headerBar, "LEFT", 12, 0)
+	title:SetText("FACTION")
+
+	f.headerBar = headerBar
+	f.charHeaders = {}
+
+	local scrollWrap = NS:CreateScrollContainer(card)
+	scrollWrap:SetPoint("TOPLEFT", headerBar, "BOTTOMLEFT", 0, -2)
+	scrollWrap:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -2, 2)
+	f.scrollWrap = scrollWrap
+	f.rows = {}
+
+	self.ui = f
+	return f
+end
+
+function Page:Refresh()
+	local f = self.ui
+	if not f then return end
+
+	local chars = NS:GetSortedCharacters("level", false)
+
+	-- Collect unique factions discovered across all characters
+	local factionSet = {}
+	local factions = {}
+	for _, char in ipairs(chars) do
+		if char.reputations then
+			for fName in pairs(char.reputations) do
+				if not factionSet[fName] then
+					factionSet[fName] = true
+					table.insert(factions, fName)
+				end
+			end
+		end
+	end
+	table.sort(factions)
+
+	-- Headers
+	for _, h in ipairs(f.charHeaders) do h:Hide() end
+	for cIdx, char in ipairs(chars) do
+		local h = f.charHeaders[cIdx]
+		if not h then
+			h = NS:CreateText(f.headerBar, 10, Theme.TEXT_PRIMARY, "CENTER")
+			f.charHeaders[cIdx] = h
+		end
+		h:ClearAllPoints()
+		h:SetPoint("LEFT", f.headerBar, "LEFT", LABEL_W + (cIdx - 1) * COL_W, 0)
+		h:SetWidth(COL_W - 2)
+		local short = (char.name:match("^(%S+)") or char.name):sub(1, 8)
+		h:SetText(NS:ColorizeClass(short, char.classFile))
+		h:Show()
+	end
+
+	local y = 0
+	for rIdx, fName in ipairs(factions) do
+		local row = f.rows[rIdx]
+		if not row then
+			row = CreateFrame("Frame", nil, f.scrollWrap.content)
+			row:SetHeight(ROW_H)
+			row.bg = NS:ApplySolidBG(row, Theme.BG_ROW_ALT)
+			row.label = NS:CreateText(row, 11, Theme.TEXT_PRIMARY, "LEFT")
+			row.label:SetPoint("LEFT", row, "LEFT", 12, 0)
+			row.label:SetWidth(LABEL_W - 18)
+			row.cells = {}
+			f.rows[rIdx] = row
+		end
+		row:ClearAllPoints()
+		row:SetPoint("TOPLEFT", f.scrollWrap.content, "TOPLEFT", 0, -y)
+		row:SetPoint("TOPRIGHT", f.scrollWrap.content, "TOPRIGHT", 0, -y)
+		row.bg:SetVertexColor(Theme.BG_ROW_ALT[1], Theme.BG_ROW_ALT[2], Theme.BG_ROW_ALT[3], (rIdx % 2 == 0) and 0.45 or 0.14)
+		row.label:SetText(fName)
+
+		for cIdx, char in ipairs(chars) do
+			local cell = row.cells[cIdx]
+			if not cell then
+				cell = CreateFrame("Button", nil, row)
+				cell:SetSize(COL_W - 6, 20)
+				cell.bg = NS:ApplySolidBG(cell, Theme.BG_INPUT)
+				cell.text = NS:CreateText(cell, 10, Theme.TEXT_PRIMARY, "CENTER")
+				cell.text:SetAllPoints(cell)
+				row.cells[cIdx] = cell
+			end
+			cell:ClearAllPoints()
+			cell:SetPoint("LEFT", row, "LEFT", LABEL_W + (cIdx - 1) * COL_W + 3, 0)
+
+			local rep = char.reputations and char.reputations[fName]
+			if rep then
+				local sc = STANDING_COLORS[rep.standing] or STANDING_COLORS[4]
+				cell.bg:SetVertexColor(sc[1], sc[2], sc[3], 0.25)
+				local label = (rep.standing == 8) and "Exalted" or string.format("%s %d%%", STANDING_SHORT[rep.standing] or "?", math.floor(((rep.current or 0) / math.max(1, rep.max or 1)) * 100))
+				cell.text:SetTextColor(sc[1], sc[2], sc[3], 1)
+				cell.text:SetText(label)
+				cell:SetScript("OnEnter", function(self)
+					GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+					GameTooltip:AddLine(NS:ColorizeClass(char.name, char.classFile) .. " - " .. fName)
+					local standingName = _G["FACTION_STANDING_LABEL" .. (rep.standing or 4)] or "Neutral"
+					GameTooltip:AddLine(string.format("%s: %d / %d", standingName, rep.current or 0, rep.max or 1), sc[1], sc[2], sc[3])
+					GameTooltip:Show()
+				end)
+				cell:SetScript("OnLeave", function() GameTooltip:Hide() end)
+			else
+				cell.bg:SetVertexColor(0, 0, 0, 0)
+				cell.text:SetTextColor(Theme.TEXT_DIM[1], Theme.TEXT_DIM[2], Theme.TEXT_DIM[3], 0.6)
+				cell.text:SetText("--")
+				cell:SetScript("OnEnter", nil)
+			end
+			cell:Show()
+		end
+		for cIdx = #chars + 1, #row.cells do
+			row.cells[cIdx]:Hide()
+		end
+		row:Show()
+		y = y + ROW_H
+	end
+
+	for rIdx = #factions + 1, #f.rows do
+		f.rows[rIdx]:Hide()
+	end
+
+	f.scrollWrap:UpdateScroll(y + 10)
+end
+
+NS:RegisterPage("reputations", Page)

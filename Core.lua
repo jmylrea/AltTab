@@ -1,0 +1,432 @@
+local addonName, NS = ...
+_G[addonName] = NS
+
+NS.Version = "0.1.0"
+NS.Name = addonName
+NS.Pages = {}
+NS.Callbacks = {}
+
+-- Event dispatcher
+local eventFrame = CreateFrame("Frame")
+local listeners = {}
+
+eventFrame:SetScript("OnEvent", function(_, event, ...)
+	local list = listeners[event]
+	if not list then return end
+	for i = 1, #list do
+		list[i](event, ...)
+	end
+end)
+
+function NS:RegisterEvent(event, handler)
+	if not listeners[event] then
+		listeners[event] = {}
+		if not C_EventUtils or C_EventUtils.IsEventValid(event) then
+			eventFrame:RegisterEvent(event)
+		end
+	end
+	table.insert(listeners[event], handler)
+end
+
+function NS:Fire(eventName, ...)
+	local list = NS.Callbacks[eventName]
+	if not list then return end
+	for i = 1, #list do
+		list[i](...)
+	end
+end
+
+function NS:On(eventName, fn)
+	NS.Callbacks[eventName] = NS.Callbacks[eventName] or {}
+	table.insert(NS.Callbacks[eventName], fn)
+end
+
+-- WoW Forever-safe identity helpers
+function NS:GetPlayerFullName()
+	local firstName, lastName = UnitName("player")
+	if not firstName or firstName == "" or firstName == "Unknown" or firstName == UNKNOWN then
+		return nil
+	end
+	if lastName and lastName ~= "" then
+		return firstName .. " " .. lastName
+	end
+	return firstName
+end
+
+function NS:GetNormalizedRealm()
+	local realm = GetRealmName()
+	if not realm or realm == "" then
+		return "Forever"
+	end
+	return realm
+end
+
+function NS:GetCurrentGUID()
+	return UnitGUID("player")
+end
+
+-- Formatting helpers
+function NS:FormatMoney(copper)
+	copper = math.floor(copper or 0)
+	local gold = math.floor(copper / 10000)
+	local silver = math.floor((copper % 10000) / 100)
+	local cop = copper % 100
+	if gold > 0 then
+		return string.format("|cffffd700%s|rg |cffc7c7cf%02d|rs |cffeda55f%02d|rc", BreakUpLargeNumbers(gold), silver, cop)
+	elseif silver > 0 then
+		return string.format("|cffc7c7cf%d|rs |cffeda55f%02d|rc", silver, cop)
+	else
+		return string.format("|cffeda55f%d|rc", cop)
+	end
+end
+
+function NS:FormatMoneyCompact(copper)
+	copper = math.floor(copper or 0)
+	local gold = math.floor(copper / 10000)
+	if gold >= 1000 then
+		return string.format("|cffffd700%.1fk|rg", gold / 1000)
+	elseif gold > 0 then
+		return string.format("|cffffd700%s|rg", BreakUpLargeNumbers(gold))
+	end
+	return NS:FormatMoney(copper)
+end
+
+function NS:FormatDuration(seconds)
+	seconds = math.floor(seconds or 0)
+	if seconds <= 0 then return "|cff666d7a--|r" end
+	local days = math.floor(seconds / 86400)
+	local hours = math.floor((seconds % 86400) / 3600)
+	local mins = math.floor((seconds % 3600) / 60)
+	if days > 0 then
+		return string.format("%dd %dh", days, hours)
+	elseif hours > 0 then
+		return string.format("%dh %dm", hours, mins)
+	else
+		return string.format("%dm", math.max(1, mins))
+	end
+end
+
+function NS:FormatTimeAgo(timestamp)
+	if not timestamp or timestamp == 0 then return "--" end
+	local diff = time() - timestamp
+	if diff < 60 then return "Just now" end
+	if diff < 3600 then return string.format("%dm ago", math.floor(diff / 60)) end
+	if diff < 86400 then return string.format("%dh ago", math.floor(diff / 3600)) end
+	return string.format("%dd ago", math.floor(diff / 86400))
+end
+
+function NS:GetClassColor(classFile)
+	local c = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
+	if c then
+		return c.r, c.g, c.b, c.colorStr or string.format("ff%02x%02x%02x", c.r * 255, c.g * 255, c.b * 255)
+	end
+	return 0.85, 0.88, 0.92, "ffd9e0eb"
+end
+
+function NS:ColorizeClass(text, classFile)
+	local _, _, _, hex = NS:GetClassColor(classFile)
+	return string.format("|c%s%s|r", hex, text or "?")
+end
+
+function NS:GetItemIDFromLink(link)
+	if type(link) == "number" then return link end
+	if type(link) ~= "string" then return nil end
+	local id = link:match("item:(%d+)")
+	return id and tonumber(id) or nil
+end
+
+function NS:GetSortedCharacters(sortKey, ascending)
+	local list = {}
+	if not AltTabDB or not AltTabDB.characters then return list end
+	for guid, data in pairs(AltTabDB.characters) do
+		if data.name and data.name ~= "Unknown" then
+			table.insert(list, data)
+		end
+	end
+	sortKey = sortKey or "name"
+	table.sort(list, function(a, b)
+		local va = a[sortKey]
+		local vb = b[sortKey]
+		if sortKey == "level" then
+			va = (a.level or 1) + ((a.xp or 0) / math.max(1, a.xpMax or 1))
+			vb = (b.level or 1) + ((b.xp or 0) / math.max(1, b.xpMax or 1))
+		end
+		if va == vb then
+			return (a.name or "") < (b.name or "")
+		end
+		if va == nil then return false end
+		if vb == nil then return true end
+		if ascending == false then
+			return va > vb
+		end
+		return va < vb
+	end)
+	return list
+end
+
+function NS:GetCurrentCharacterData()
+	local guid = NS:GetCurrentGUID()
+	if not guid or not AltTabDB or not AltTabDB.characters then return nil end
+	return AltTabDB.characters[guid]
+end
+
+function NS:DeleteCharacter(guid)
+	if not guid or guid == NS:GetCurrentGUID() then return false end
+	if AltTabDB and AltTabDB.characters then
+		AltTabDB.characters[guid] = nil
+		NS:Fire("DATA_UPDATED")
+		return true
+	end
+	return false
+end
+
+function NS:GetLegacyRestedModifiers(char)
+	local rateMult = 1.0
+	local capMult = 1.5
+	local nodes = char and char.legacyTalents and char.legacyTalents.nodes
+	if not nodes then return rateMult, capMult end
+
+	for _, node in ipairs(nodes) do
+		local rank = node.rank or 0
+		if rank > 0 then
+			local text = ((node.name or "") .. " " .. (node.desc or "")):lower()
+			if text:find("rested") or text:find("rest xp") or text:find("rest experience") then
+				local pct = tonumber(text:match("(%d+)%%"))
+				if pct and pct > 0 then
+					if text:find("maximum") or text:find("max ") or text:find("cap") or text:find("limit") then
+						capMult = capMult + (pct / 100)
+					else
+						rateMult = rateMult + (pct / 100)
+					end
+				end
+			end
+		end
+	end
+
+	return rateMult, capMult
+end
+
+function NS:GetCharacterRestedInfo(char)
+	local maxLevel = (GetMaxLevelForPlayerExpansion and GetMaxLevelForPlayerExpansion()) or 60
+	if not char or (char.level or 1) >= maxLevel then
+		return 0, 0, 0, 0, 0, true, 0
+	end
+
+	local xpMax = math.max(1, char.xpMax or 1)
+	local savedRest = char.restXP or 0
+	local rateMult, capMult = NS:GetLegacyRestedModifiers(char)
+
+	-- If Legacy Talents gave this character more rested XP than the computed cap, honor the observed cap
+	if savedRest > (xpMax * capMult) then
+		capMult = savedRest / xpMax
+	end
+
+	local maxRestXP = math.floor(xpMax * capMult)
+	local offlineEarned = 0
+	local isCurrent = (char.guid == NS:GetCurrentGUID())
+
+	if not isCurrent and char.lastSeen and char.lastSeen > 0 then
+		local elapsed = math.max(0, time() - char.lastSeen)
+		-- Base WoW rate: 5% of a level (1 bubble = xpMax / 20) per 8 hours (28800s) when resting; 1/4 rate when not resting
+		local oneBubble = xpMax / 20
+		local bubbles = (elapsed / 28800) * rateMult
+		offlineEarned = bubbles * oneBubble
+		if not char.isResting then
+			offlineEarned = offlineEarned / 4
+		end
+		if (savedRest + offlineEarned) > maxRestXP then
+			offlineEarned = math.max(0, maxRestXP - savedRest)
+		end
+	end
+
+	local totalRest = math.min(maxRestXP, savedRest + offlineEarned)
+	local pctOfLevel = math.floor((totalRest / xpMax) * 100 + 0.5)
+	local isFullyRested = (totalRest >= maxRestXP)
+	local timeUntilFull = 0
+	if not isFullyRested then
+		local remainingXP = maxRestXP - totalRest
+		local xpPerSec = ((xpMax / 20) / 28800) * rateMult
+		if not char.isResting then xpPerSec = xpPerSec / 4 end
+		if xpPerSec > 0 then
+			timeUntilFull = math.floor(remainingXP / xpPerSec)
+		end
+	end
+
+	return pctOfLevel, totalRest, maxRestXP, savedRest, math.floor(offlineEarned), isFullyRested, timeUntilFull
+end
+
+function NS:CollectAlerts()
+	local alerts = {}
+	local now = time()
+	local maxLevel = (GetMaxLevelForPlayerExpansion and GetMaxLevelForPlayerExpansion()) or 60
+	local chars = NS:GetSortedCharacters("name", true)
+
+	for _, char in ipairs(chars) do
+		-- 1. Mail expiring within 7 days
+		if char.mails then
+			for _, m in ipairs(char.mails) do
+				local rem = (m.expiresAt or 0) - now
+				if rem > 0 and rem <= (7 * 86400) then
+					local isUrgent = rem <= (3 * 86400)
+					table.insert(alerts, {
+						severity = isUrgent and 1 or 2,
+						tag = "MAIL",
+						char = char,
+						message = string.format("Mail \"%s\" expires in %s", m.subject or "(No Subject)", NS:FormatDuration(rem)),
+						targetSubTab = "mails",
+					})
+				end
+			end
+		end
+
+		-- 2. Unspent Class Talent points
+		local unspentClass = char.talents and char.talents.unspent or 0
+		if unspentClass > 0 then
+			table.insert(alerts, {
+				severity = 2,
+				tag = "TALENTS",
+				char = char,
+				message = string.format("%d unspent class talent %s", unspentClass, unspentClass == 1 and "point" or "points"),
+				targetSubTab = "talents",
+			})
+		end
+
+		-- 3. Unspent Legacy Talent points
+		local unspentLegacy = char.legacyTalents and char.legacyTalents.unspent or 0
+		if unspentLegacy > 0 then
+			table.insert(alerts, {
+				severity = 2,
+				tag = "LEGACY",
+				char = char,
+				message = string.format("%d unspent Legacy talent %s", unspentLegacy, unspentLegacy == 1 and "point" or "points"),
+				targetSubTab = "legacy",
+			})
+		end
+
+		-- 4. Profession Cooldowns Ready
+		if char.cooldowns then
+			for _, cd in pairs(char.cooldowns) do
+				if cd.expiresAt and now >= cd.expiresAt then
+					local profTag = (cd.profession and cd.profession ~= "") and (" (" .. cd.profession .. ")") or ""
+					table.insert(alerts, {
+						severity = 3,
+						tag = "CRAFT",
+						char = char,
+						message = string.format("%s%s cooldown is ready!", cd.name or "Profession", profTag),
+						targetSubTab = "containers",
+					})
+				end
+			end
+		end
+
+		-- 5. Nearly full bags (<= 4 free slots)
+		if (char.bagSlots or 0) > 0 and (char.bagFree or 0) <= 4 then
+			local free = char.bagFree or 0
+			table.insert(alerts, {
+				severity = (free == 0) and 1 or 2,
+				tag = "BAGS",
+				char = char,
+				message = (free == 0) and "Bags are completely full!" or string.format("Only %d free bag %s left", free, free == 1 and "slot" or "slots"),
+				targetSubTab = "containers",
+			})
+		end
+
+		-- 5. Rested XP alerts (below max level)
+		if (char.level or 1) < maxLevel then
+			local pct, _, maxRest, _, _, isFull = NS:GetCharacterRestedInfo(char)
+			if maxRest > 0 and isFull then
+				table.insert(alerts, {
+					severity = 3,
+					tag = "RESTED",
+					char = char,
+					message = string.format("Fully rested (%d%%) — ready to level!", pct),
+					targetSubTab = "containers",
+				})
+			elseif not char.isResting and char.guid ~= NS:GetCurrentGUID() then
+				table.insert(alerts, {
+					severity = 3,
+					tag = "RESTING",
+					char = char,
+					message = "Logged out outside a rested area (earning 1/4 rested XP)",
+					targetSubTab = "containers",
+				})
+			end
+		end
+	end
+
+	table.sort(alerts, function(a, b)
+		if a.severity ~= b.severity then return a.severity < b.severity end
+		if a.tag ~= b.tag then return a.tag < b.tag end
+		return (a.char.name or "") < (b.char.name or "")
+	end)
+
+	return alerts
+end
+
+function NS:Print(msg)
+	DEFAULT_CHAT_FRAME:AddMessage("|cff00d99bAltTab|r: " .. tostring(msg))
+end
+
+-- Initialize SavedVariables
+NS:RegisterEvent("ADDON_LOADED", function(_, loadedName)
+	if loadedName ~= addonName then return end
+	AltTabDB = AltTabDB or {}
+	AltTabDB.characters = AltTabDB.characters or {}
+	AltTabDB.settings = AltTabDB.settings or {}
+	if AltTabDB.settings.minimapAngle == nil then AltTabDB.settings.minimapAngle = 215 end
+	if AltTabDB.settings.showTooltips == nil then AltTabDB.settings.showTooltips = true end
+	if AltTabDB.settings.windowWidth == nil then AltTabDB.settings.windowWidth = 1040 end
+	if AltTabDB.settings.windowHeight == nil then AltTabDB.settings.windowHeight = 660 end
+	if AltTabDB.settings.legacyRestedRate == nil then AltTabDB.settings.legacyRestedRate = 1.0 end
+	if AltTabDB.settings.legacyRestedCap == nil then AltTabDB.settings.legacyRestedCap = 1.5 end
+	NS:Fire("DB_READY")
+end)
+
+-- Slash commands
+SLASH_ALTTAB1 = "/alttab"
+SLASH_ALTTAB2 = "/at"
+SlashCmdList["ALTTAB"] = function(msg)
+	msg = (msg or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+	if msg == "scan" then
+		NS:ScanAll()
+		NS:Print("Character data refreshed.")
+	elseif msg == "legacydebug" then
+		local found = {}
+		for k in pairs(_G) do
+			if type(k) == "string" and (k:lower():find("legacy") or k:lower():find("trait")) and (k:sub(1, 2) == "C_" or k:find("Frame")) then
+				table.insert(found, k)
+			end
+		end
+		table.sort(found)
+		NS:Print("Legacy/Trait globals: " .. (#found > 0 and table.concat(found, ", ") or "none"))
+		if C_Traits and C_Traits.GetConfigsByType and Enum and Enum.TraitConfigType then
+			for name, val in pairs(Enum.TraitConfigType) do
+				local ok, cfgs = pcall(C_Traits.GetConfigsByType, val)
+				if ok and cfgs and #cfgs > 0 then
+					NS:Print("TraitConfigType." .. name .. ": " .. #cfgs .. " configs")
+					if name == "Generic" then
+						for _, cid in ipairs(cfgs) do
+							local info = C_Traits.GetConfigInfo(cid)
+							if info and info.treeIDs then
+								for _, tid in ipairs(info.treeIDs) do
+									local clist = C_Traits.GetTreeCurrencyInfo and C_Traits.GetTreeCurrencyInfo(cid, tid, true)
+									if clist then
+										for _, cur in ipairs(clist) do
+											NS:Print(string.format("  cfg=%s tree=%s curID=%s qty=%s max=%s spent=%s",
+												tostring(cid), tostring(tid), tostring(cur.traitCurrencyID), tostring(cur.quantity), tostring(cur.maxQuantity), tostring(cur.spent)))
+										end
+									end
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	elseif msg:match("^search%s+") then
+		local query = msg:gsub("^search%s+", "")
+		NS:OpenToSearch(query)
+	else
+		NS:ToggleUI()
+	end
+end
