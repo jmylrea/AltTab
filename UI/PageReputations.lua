@@ -19,8 +19,8 @@ local STANDING_SHORT = {
 	[5] = "Fri", [6] = "Hon", [7] = "Rev", [8] = "Exa",
 }
 
-local LABEL_W = 190
-local COL_W   = 62
+local LABEL_W = 175
+local COL_W   = 68
 local ROW_H   = 28
 
 function Page:Create(parent)
@@ -34,7 +34,7 @@ function Page:Create(parent)
 	local headerBar = CreateFrame("Frame", nil, card)
 	headerBar:SetPoint("TOPLEFT", card, "TOPLEFT", 1, -1)
 	headerBar:SetPoint("TOPRIGHT", card, "TOPRIGHT", -1, -1)
-	headerBar:SetHeight(34)
+	headerBar:SetHeight(38)
 	NS:ApplySolidBG(headerBar, Theme.BG_HEADER)
 
 	local hDiv = headerBar:CreateTexture(nil, "BORDER")
@@ -82,19 +82,47 @@ function Page:Refresh()
 	end
 	table.sort(factions)
 
-	-- Headers
+	-- Headers (2-line character names)
 	for _, h in ipairs(f.charHeaders) do h:Hide() end
 	for cIdx, char in ipairs(chars) do
 		local h = f.charHeaders[cIdx]
 		if not h then
-			h = NS:CreateText(f.headerBar, 10, Theme.TEXT_PRIMARY, "CENTER")
+			h = CreateFrame("Button", nil, f.headerBar)
+			h:SetSize(COL_W, 36)
+			h.line1 = NS:CreateText(h, 10, Theme.TEXT_PRIMARY, "CENTER")
+			h.line1:SetPoint("TOP", 0, -5)
+			h.line1:SetWidth(COL_W - 4)
+			h.line2 = NS:CreateText(h, 9, Theme.TEXT_PRIMARY, "CENTER")
+			h.line2:SetPoint("BOTTOM", 0, 5)
+			h.line2:SetWidth(COL_W - 4)
+			h.single = NS:CreateText(h, 10, Theme.TEXT_PRIMARY, "CENTER")
+			h.single:SetPoint("CENTER", 0, 0)
+			h.single:SetWidth(COL_W - 4)
 			f.charHeaders[cIdx] = h
 		end
 		h:ClearAllPoints()
 		h:SetPoint("LEFT", f.headerBar, "LEFT", LABEL_W + (cIdx - 1) * COL_W, 0)
-		h:SetWidth(COL_W - 2)
-		local short = (char.name:match("^(%S+)") or char.name):sub(1, 8)
-		h:SetText(NS:ColorizeClass(short, char.classFile))
+		local first, rest = (char.name or "?"):match("^(%S+)%s+(.+)$")
+		if rest then
+			h.single:Hide()
+			h.line1:SetText(NS:ColorizeClass(first, char.classFile))
+			h.line2:SetText(NS:ColorizeClass(rest, char.classFile))
+			h.line1:Show()
+			h.line2:Show()
+		else
+			h.line1:Hide()
+			h.line2:Hide()
+			h.single:SetText(NS:ColorizeClass(char.name or "?", char.classFile))
+			h.single:Show()
+		end
+		h:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+			GameTooltip:AddLine(NS:ColorizeClass(char.name, char.classFile))
+			GameTooltip:AddLine(string.format("Level %d %s %s", char.level or 1, char.raceName or "", char.className or ""), 0.85, 0.88, 0.92)
+			GameTooltip:Show()
+		end)
+		h:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		h:SetScript("OnClick", function() NS:InspectCharacter(char.guid, "containers") end)
 		h:Show()
 	end
 

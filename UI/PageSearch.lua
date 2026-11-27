@@ -48,6 +48,9 @@ local function CollectMatches(query, rarityFilter)
 				end
 			end
 		end
+		if char.keyring and char.keyring.slots then
+			for _, item in pairs(char.keyring.slots) do TestItem(char, item, "Keyring") end
+		end
 		if char.equipment then
 			for _, item in pairs(char.equipment) do TestItem(char, item, "Equipped") end
 		end

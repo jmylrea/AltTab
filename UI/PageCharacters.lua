@@ -6,7 +6,86 @@ local selectedGUID = nil
 local currentSubTab = "containers"
 local showBags = true
 local showBank = true
+local showKeyring = true
 local investedOnly = true
+local showUntrained = true
+
+-- Classic / WoW Forever trainable weapon skills per class
+local CLASS_WEAPONS = {
+	WARRIOR = { "Axes", "Two-Handed Axes", "Bows", "Crossbows", "Daggers", "Fist Weapons", "Guns", "Maces", "Two-Handed Maces", "Polearms", "Staves", "Swords", "Two-Handed Swords", "Thrown" },
+	PALADIN = { "Axes", "Two-Handed Axes", "Maces", "Two-Handed Maces", "Polearms", "Swords", "Two-Handed Swords" },
+	HUNTER  = { "Axes", "Two-Handed Axes", "Bows", "Crossbows", "Daggers", "Fist Weapons", "Guns", "Polearms", "Staves", "Swords", "Two-Handed Swords", "Thrown" },
+	ROGUE   = { "Bows", "Crossbows", "Daggers", "Fist Weapons", "Guns", "Maces", "Swords", "Thrown" },
+	PRIEST  = { "Daggers", "Maces", "Staves", "Wands" },
+	SHAMAN  = { "Axes", "Two-Handed Axes", "Daggers", "Fist Weapons", "Maces", "Two-Handed Maces", "Staves" },
+	MAGE    = { "Daggers", "Staves", "Swords", "Wands" },
+	WARLOCK = { "Daggers", "Staves", "Swords", "Wands" },
+	DRUID   = { "Daggers", "Fist Weapons", "Maces", "Two-Handed Maces", "Polearms", "Staves" },
+}
+
+local WEAPON_TRAINERS = {
+	Alliance = {
+		["Axes"]              = "Ironforge (Buliwyf)",
+		["Two-Handed Axes"]   = "Ironforge (Buliwyf)",
+		["Maces"]             = "Ironforge (Buliwyf)",
+		["Two-Handed Maces"]  = "Ironforge (Buliwyf)",
+		["Guns"]              = "Ironforge (Buliwyf)",
+		["Fist Weapons"]      = "Ironforge / Darnassus",
+		["Swords"]            = "Stormwind (Woo Ping)",
+		["Two-Handed Swords"] = "Stormwind (Woo Ping)",
+		["Crossbows"]         = "Stormwind (Woo Ping)",
+		["Polearms"]          = "Stormwind (Woo Ping)",
+		["Staves"]            = "Stormwind / Darnassus",
+		["Daggers"]           = "Stormwind / Darnassus",
+		["Bows"]              = "Darnassus (Ilyenia)",
+		["Thrown"]            = "Darnassus (Ilyenia)",
+		["Wands"]             = "Class Default",
+	},
+	Horde = {
+		["Axes"]              = "Orgrimmar (Hanashi)",
+		["Two-Handed Axes"]   = "Orgrimmar (Hanashi)",
+		["Bows"]              = "Orgrimmar (Hanashi)",
+		["Thrown"]            = "Orgrimmar (Hanashi)",
+		["Fist Weapons"]      = "Orgrimmar (Sayoc)",
+		["Daggers"]           = "Orgrimmar / Undercity",
+		["Maces"]             = "Thunder Bluff (Ansekhwa)",
+		["Two-Handed Maces"]  = "Thunder Bluff (Ansekhwa)",
+		["Guns"]              = "Thunder Bluff (Ansekhwa)",
+		["Staves"]            = "Thunder Bluff (Ansekhwa)",
+		["Swords"]            = "Undercity (Archibald)",
+		["Two-Handed Swords"] = "Undercity (Archibald)",
+		["Crossbows"]         = "Undercity (Archibald)",
+		["Polearms"]          = "Undercity (Archibald)",
+		["Wands"]             = "Class Default",
+	},
+}
+
+local function NormalizeWeaponKey(name)
+	if type(name) ~= "string" then return "" end
+	local l = name:lower():gsub("^one%-handed%s+", "")
+	return l
+end
+
+local function FormatSkillProgress(rank, maxRank, modifier)
+	rank = rank or 0
+	maxRank = maxRank or 0
+	if maxRank <= 1 then
+		return "|cff7a998cLearned|r"
+	end
+	local pct = (maxRank > 0) and (rank / maxRank) or 0
+	local col
+	if rank >= maxRank or (maxRank - rank) <= 5 then
+		col = "|cff00d99b"
+	elseif pct >= 0.70 then
+		col = "|cffffd740"
+	elseif pct >= 0.40 then
+		col = "|cffff9b42"
+	else
+		col = "|cffeb4f4f"
+	end
+	local modStr = (modifier and modifier > 0) and string.format(" |cff00d99b+%d|r", modifier) or ""
+	return string.format("%s%d|r|cff666d7a/%d|r%s", col, rank, maxRank, modStr)
+end
 
 local function CreateItemSlotButton(parent)
 	local btn = CreateFrame("Button", nil, parent)
@@ -51,27 +130,64 @@ end
 function Page:Create(parent)
 	local f = CreateFrame("Frame", nil, parent)
 
-	-- Character Selector Strip
-	local charStrip = CreateFrame("Frame", nil, f)
-	charStrip:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
-	charStrip:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, 0)
-	charStrip:SetHeight(32)
+	-- Scrollable Character Selector Strip (with < / > buttons + mouse wheel when overflowing)
+	local charBar = CreateFrame("Frame", nil, f)
+	charBar:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
+	charBar:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, 0)
+	charBar:SetHeight(40)
+
+	local leftBtn = NS:CreatePillButton(charBar, "<", 22, 36)
+	leftBtn:SetPoint("LEFT", charBar, "LEFT", 0, 0)
+	leftBtn:Hide()
+
+	local rightBtn = NS:CreatePillButton(charBar, ">", 22, 36)
+	rightBtn:SetPoint("RIGHT", charBar, "RIGHT", 0, 0)
+	rightBtn:Hide()
+
+	local charScroll = CreateFrame("ScrollFrame", nil, charBar)
+	charScroll:SetPoint("TOPLEFT", charBar, "TOPLEFT", 0, 0)
+	charScroll:SetPoint("BOTTOMRIGHT", charBar, "BOTTOMRIGHT", 0, 0)
+	charScroll:EnableMouseWheel(true)
+
+	local charStrip = CreateFrame("Frame", nil, charScroll)
+	charStrip:SetSize(1, 40)
+	charScroll:SetScrollChild(charStrip)
+
+	local function ScrollCharsBy(delta)
+		local viewW = math.max(1, charScroll:GetWidth())
+		local maxScroll = math.max(0, charStrip:GetWidth() - viewW)
+		local cur = charScroll:GetHorizontalScroll() or 0
+		local nxt = math.max(0, math.min(maxScroll, cur + delta))
+		charScroll:SetHorizontalScroll(nxt)
+	end
+
+	leftBtn:SetScript("OnClick", function() ScrollCharsBy(-140) end)
+	rightBtn:SetScript("OnClick", function() ScrollCharsBy(140) end)
+	charScroll:SetScript("OnMouseWheel", function(_, delta)
+		ScrollCharsBy(-delta * 100)
+	end)
+
+	f.charBar = charBar
+	f.charScroll = charScroll
 	f.charStrip = charStrip
+	f.charLeftBtn = leftBtn
+	f.charRightBtn = rightBtn
 	f.charButtons = {}
 
 	-- Sub-tab & Filter Row
 	local subBar = CreateFrame("Frame", nil, f)
-	subBar:SetPoint("TOPLEFT", charStrip, "BOTTOMLEFT", 0, -8)
-	subBar:SetPoint("TOPRIGHT", charStrip, "BOTTOMRIGHT", 0, -8)
+	subBar:SetPoint("TOPLEFT", charBar, "BOTTOMLEFT", 0, -8)
+	subBar:SetPoint("TOPRIGHT", charBar, "BOTTOMRIGHT", 0, -8)
 	subBar:SetHeight(28)
 
 	f.subButtons = {}
 	local subTabs = {
 		{ id = "containers", label = "Bags & Bank",    w = 96 },
-		{ id = "talents",    label = "Talents",        w = 82 },
-		{ id = "legacy",     label = "Legacy Talents", w = 112 },
-		{ id = "quests",     label = "Quest Log",      w = 88 },
-		{ id = "mails",      label = "Mailbox",        w = 78 },
+		{ id = "skills",     label = "Weapons",        w = 78 },
+		{ id = "talents",    label = "Talents",        w = 74 },
+		{ id = "legacy",     label = "Legacy Talents", w = 106 },
+		{ id = "quests",     label = "Quest Log",      w = 82 },
+		{ id = "mails",      label = "Mailbox",        w = 72 },
 	}
 	local sx = 0
 	for _, st in ipairs(subTabs) do
@@ -84,23 +200,35 @@ function Page:Create(parent)
 		sx = sx + st.w + 6
 	end
 
-	f.bagsToggle = NS:CreatePillButton(subBar, "Bags", 62, 26, function()
+	f.bagsToggle = NS:CreatePillButton(subBar, "Bags", 56, 26, function()
 		showBags = not showBags
 		Page:Refresh()
 	end)
-	f.bagsToggle:SetPoint("RIGHT", subBar, "RIGHT", -68, 0)
+	f.bagsToggle:SetPoint("RIGHT", subBar, "RIGHT", -136, 0)
 
-	f.bankToggle = NS:CreatePillButton(subBar, "Bank", 62, 26, function()
+	f.bankToggle = NS:CreatePillButton(subBar, "Bank", 56, 26, function()
 		showBank = not showBank
 		Page:Refresh()
 	end)
-	f.bankToggle:SetPoint("RIGHT", subBar, "RIGHT", 0, 0)
+	f.bankToggle:SetPoint("RIGHT", subBar, "RIGHT", -74, 0)
+
+	f.keyringToggle = NS:CreatePillButton(subBar, "Keyring", 68, 26, function()
+		showKeyring = not showKeyring
+		Page:Refresh()
+	end)
+	f.keyringToggle:SetPoint("RIGHT", subBar, "RIGHT", 0, 0)
 
 	f.investedToggle = NS:CreatePillButton(subBar, "Invested Only", 104, 26, function()
 		investedOnly = not investedOnly
 		Page:Refresh()
 	end)
 	f.investedToggle:SetPoint("RIGHT", subBar, "RIGHT", 0, 0)
+
+	f.untrainedToggle = NS:CreatePillButton(subBar, "Show Untrained", 114, 26, function()
+		showUntrained = not showUntrained
+		Page:Refresh()
+	end)
+	f.untrainedToggle:SetPoint("RIGHT", subBar, "RIGHT", 0, 0)
 
 	-- Content Card
 	local card = CreateFrame("Frame", nil, f)
@@ -259,34 +387,89 @@ function Page:Refresh(arg)
 	end
 
 	local chars = NS:GetSortedCharacters("name", true)
-	if not selectedGUID or not (AltTabDB and AltTabDB.characters and AltTabDB.characters[selectedGUID]) then
+	local selectedChar = selectedGUID and AltTabDB and AltTabDB.characters and AltTabDB.characters[selectedGUID]
+	if not selectedChar or not NS:IsSameFactionAndRuleset(selectedChar) then
 		selectedGUID = NS:GetCurrentGUID()
 		if (not selectedGUID or not AltTabDB.characters[selectedGUID]) and chars[1] then
 			selectedGUID = chars[1].guid
 		end
 	end
 
-	-- Character Strip
+	-- Character Strip (2-line pills + horizontal scroll when overflowing)
 	for _, b in ipairs(f.charButtons) do b:Hide() end
 	local cx = 0
+	local selectedLeft, selectedRight
 	for i, c in ipairs(chars) do
 		local btn = f.charButtons[i]
 		if not btn then
-			btn = NS:CreatePillButton(f.charStrip, "", 115, 28)
+			btn = NS:CreatePillButton(f.charStrip, "", 96, 36)
+			btn.line1 = NS:CreateText(btn, 11, Theme.TEXT_PRIMARY, "CENTER")
+			btn.line1:SetPoint("TOP", btn, "TOP", 0, -5)
+			btn.line2 = NS:CreateText(btn, 10, Theme.TEXT_PRIMARY, "CENTER")
+			btn.line2:SetPoint("BOTTOM", btn, "BOTTOM", 0, 5)
 			f.charButtons[i] = btn
 		end
 		btn:ClearAllPoints()
 		btn:SetPoint("LEFT", f.charStrip, "LEFT", cx, 0)
-		local shortName = c.name:match("^(%S+)") or c.name
-		btn.label:SetText(NS:ColorizeClass(shortName, c.classFile))
-		btn:SetWidth(math.max(82, btn.label:GetStringWidth() + 24))
+
+		local first, rest = (c.name or "?"):match("^(%S+)%s+(.+)$")
+		local pillW
+		if rest then
+			btn.label:Hide()
+			btn.line1:SetText(NS:ColorizeClass(first, c.classFile))
+			btn.line2:SetText(NS:ColorizeClass(rest, c.classFile))
+			btn.line1:Show()
+			btn.line2:Show()
+			pillW = math.max(78, math.ceil(math.max(btn.line1:GetStringWidth(), btn.line2:GetStringWidth())) + 20)
+		else
+			btn.line1:Hide()
+			btn.line2:Hide()
+			btn.label:SetText(NS:ColorizeClass(c.name or "?", c.classFile))
+			btn.label:Show()
+			pillW = math.max(78, math.ceil(btn.label:GetStringWidth()) + 20)
+		end
+
+		btn:SetWidth(pillW)
 		btn:SetActive(c.guid == selectedGUID)
 		btn:SetScript("OnClick", function()
 			selectedGUID = c.guid
 			Page:Refresh()
 		end)
 		btn:Show()
-		cx = cx + btn:GetWidth() + 6
+
+		if c.guid == selectedGUID then
+			selectedLeft = cx
+			selectedRight = cx + pillW
+		end
+		cx = cx + pillW + 6
+	end
+
+	local totalStripW = math.max(1, cx - 6)
+	f.charStrip:SetWidth(totalStripW)
+
+	local barW = math.max(1, f.charBar:GetWidth())
+	local needsScroll = totalStripW > barW
+	f.charLeftBtn:SetShown(needsScroll)
+	f.charRightBtn:SetShown(needsScroll)
+	f.charScroll:ClearAllPoints()
+	if needsScroll then
+		f.charScroll:SetPoint("TOPLEFT", f.charBar, "TOPLEFT", 28, 0)
+		f.charScroll:SetPoint("BOTTOMRIGHT", f.charBar, "BOTTOMRIGHT", -28, 0)
+	else
+		f.charScroll:SetPoint("TOPLEFT", f.charBar, "TOPLEFT", 0, 0)
+		f.charScroll:SetPoint("BOTTOMRIGHT", f.charBar, "BOTTOMRIGHT", 0, 0)
+		f.charScroll:SetHorizontalScroll(0)
+	end
+
+	if needsScroll and selectedLeft and selectedRight then
+		local viewW = math.max(1, barW - 56)
+		local cur = f.charScroll:GetHorizontalScroll() or 0
+		local maxScroll = math.max(0, totalStripW - viewW)
+		if selectedLeft < cur then
+			f.charScroll:SetHorizontalScroll(math.max(0, selectedLeft))
+		elseif selectedRight > (cur + viewW) then
+			f.charScroll:SetHorizontalScroll(math.min(maxScroll, selectedRight - viewW))
+		end
 	end
 
 	for id, btn in pairs(f.subButtons) do
@@ -294,13 +477,19 @@ function Page:Refresh(arg)
 	end
 	f.bagsToggle:SetShown(currentSubTab == "containers")
 	f.bankToggle:SetShown(currentSubTab == "containers")
+	f.keyringToggle:SetShown(currentSubTab == "containers")
 	f.bagsToggle:SetActive(showBags)
 	f.bankToggle:SetActive(showBank)
+	f.keyringToggle:SetActive(showKeyring)
 
 	local isTalentTab = (currentSubTab == "talents" or currentSubTab == "legacy")
 	f.investedToggle:SetShown(isTalentTab)
 	f.investedToggle:SetActive(investedOnly)
 	f.investedToggle.label:SetText(investedOnly and "Invested Only" or "Show All")
+
+	f.untrainedToggle:SetShown(currentSubTab == "skills")
+	f.untrainedToggle:SetActive(showUntrained)
+	f.untrainedToggle.label:SetText(showUntrained and "Show Untrained" or "Hide Untrained")
 
 	HidePools(f)
 	local char = selectedGUID and AltTabDB.characters[selectedGUID]
@@ -338,7 +527,7 @@ function Page:Refresh(arg)
 		end
 		if showBank then
 			local items = {}
-			local bankOrder = { -1, 6, 7, 8, 9, 10, 11, 12 }
+			local bankOrder = { 6, 7, 8, 9, 10, 11, 12, 13, 14 }
 			for _, bagID in ipairs(bankOrder) do
 				local bag = char.bank and char.bank[bagID]
 				if bag and bag.slots then
@@ -352,6 +541,27 @@ function Page:Refresh(arg)
 				or "(Visit a banker on this character to scan)"
 			table.insert(sections, {
 				title = "Bank  |cff99a5b8" .. sub .. "|r",
+				items = items,
+			})
+		end
+		if showKeyring then
+			local items = {}
+			local kr = char.keyring
+			if kr and kr.slots then
+				for slot = 1, (kr.size or 32) do
+					if kr.slots[slot] then table.insert(items, kr.slots[slot]) end
+				end
+			end
+			local sub
+			if kr and (kr.size or 0) > 0 then
+				sub = (#items > 0)
+					and string.format("(%d %s, %d / %d slots free)", #items, #items == 1 and "key" or "keys", kr.free or 0, kr.size or 0)
+					or string.format("(No keys collected, %d / %d slots free)", kr.free or 0, kr.size or 0)
+			else
+				sub = "(No keys collected)"
+			end
+			table.insert(sections, {
+				title = "Keyring  |cff99a5b8" .. sub .. "|r",
 				items = items,
 			})
 		end
@@ -390,6 +600,92 @@ function Page:Refresh(arg)
 
 			local numRows = math.max(1, math.ceil(#sec.items / colsPerRow))
 			y = y + numRows * 38 + 14
+		end
+
+	elseif currentSubTab == "skills" then
+		local skills = char.skills or {}
+		if #skills == 0 then
+			hIdx = hIdx + 1
+			local h = GetHeaderFS(f, hIdx)
+			h:ClearAllPoints()
+			h:SetPoint("TOPLEFT", f.scrollWrap.content, "TOPLEFT", 2, -y)
+			h:SetText("No weapon skills recorded yet. Log into this character to scan them.")
+			h:Show()
+			y = y + 28
+		else
+			local trainedWeapons = {}
+			local trainedWeaponKeys = {}
+
+			for _, sk in ipairs(skills) do
+				local hdr = (sk.header or ""):lower()
+				if hdr:find("weapon") then
+					table.insert(trainedWeapons, sk)
+					trainedWeaponKeys[NormalizeWeaponKey(sk.name)] = true
+				end
+			end
+
+			table.sort(trainedWeapons, function(a, b)
+				if (a.rank or 0) ~= (b.rank or 0) then return (a.rank or 0) > (b.rank or 0) end
+				return (a.name or "") < (b.name or "")
+			end)
+
+			-- Find untrained class weapon proficiencies (shown first at the top)
+			local untrainedWeapons = {}
+			local classList = char.classFile and CLASS_WEAPONS[char.classFile]
+			if showUntrained and classList then
+				local trainers = WEAPON_TRAINERS[char.faction or "Alliance"] or WEAPON_TRAINERS.Alliance
+				for _, wName in ipairs(classList) do
+					if not trainedWeaponKeys[NormalizeWeaponKey(wName)] then
+						table.insert(untrainedWeapons, {
+							name = wName,
+							trainer = trainers[wName] or "Weapon Master",
+						})
+					end
+				end
+			end
+
+			hIdx = hIdx + 1
+			local h = GetHeaderFS(f, hIdx)
+			h:ClearAllPoints()
+			h:SetPoint("TOPLEFT", f.scrollWrap.content, "TOPLEFT", 2, -y)
+			if #untrainedWeapons > 0 then
+				h:SetText(string.format("Weapon Skills  |cff99a5b8(|cffffb347%d untrained|r|cff99a5b8, %d trained)|r", #untrainedWeapons, #trainedWeapons))
+			else
+				h:SetText(string.format("Weapon Skills  |cff99a5b8(%d trained)|r", #trainedWeapons))
+			end
+			h:Show()
+			y = y + 22
+
+			local rowNum = 0
+			for _, uw in ipairs(untrainedWeapons) do
+				rowNum = rowNum + 1
+				rIdx = rIdx + 1
+				local r = GetListRow(f, rIdx)
+				r:ClearAllPoints()
+				r:SetPoint("TOPLEFT", f.scrollWrap.content, "TOPLEFT", 0, -y)
+				r:SetPoint("TOPRIGHT", f.scrollWrap.content, "TOPRIGHT", 0, -y)
+				r.bg:SetVertexColor(Theme.BG_ROW_ALT[1], Theme.BG_ROW_ALT[2], Theme.BG_ROW_ALT[3], (rowNum % 2 == 0) and 0.45 or 0.16)
+				r.left:SetText(string.format("|cff99a5b8%s|r  |cffffb347[Untrained]|r", uw.name))
+				r.right:SetText("|cff8892a4Train: " .. uw.trainer .. "|r")
+				r:Show()
+				y = y + 26
+			end
+
+			for _, sk in ipairs(trainedWeapons) do
+				rowNum = rowNum + 1
+				rIdx = rIdx + 1
+				local r = GetListRow(f, rIdx)
+				r:ClearAllPoints()
+				r:SetPoint("TOPLEFT", f.scrollWrap.content, "TOPLEFT", 0, -y)
+				r:SetPoint("TOPRIGHT", f.scrollWrap.content, "TOPRIGHT", 0, -y)
+				r.bg:SetVertexColor(Theme.BG_ROW_ALT[1], Theme.BG_ROW_ALT[2], Theme.BG_ROW_ALT[3], (rowNum % 2 == 0) and 0.5 or 0.2)
+				r.left:SetText(sk.name or "Weapon")
+				r.right:SetText(FormatSkillProgress(sk.rank, sk.maxRank, sk.modifier))
+				r:Show()
+				y = y + 26
+			end
+
+			y = y + 10
 		end
 
 	elseif currentSubTab == "talents" then

@@ -65,6 +65,60 @@ function NS:GetCurrentGUID()
 	return UnitGUID("player")
 end
 
+local function GetServerIDFromGUID(guid)
+	if type(guid) ~= "string" then return nil end
+	return guid:match("^Player%-(%d+)")
+end
+
+function NS:GetCurrentRuleset()
+	local serverID = GetServerIDFromGUID(UnitGUID("player")) or NS:GetNormalizedRealm()
+	local recordID, mode = 0, 0
+	local isRP, isHC = false, false
+	if C_GameRules then
+		if type(C_GameRules.GetCurrentGameModeRecordID) == "function" then
+			local ok, val = pcall(C_GameRules.GetCurrentGameModeRecordID)
+			if ok and val ~= nil then recordID = val end
+		end
+		if type(C_GameRules.GetActiveGameMode) == "function" then
+			local ok, val = pcall(C_GameRules.GetActiveGameMode)
+			if ok and val ~= nil then mode = val end
+		end
+		if type(C_GameRules.IsGameRuleActive) == "function" and Enum and Enum.GameRule then
+			if Enum.GameRule.RPRuleset then
+				local ok, val = pcall(C_GameRules.IsGameRuleActive, Enum.GameRule.RPRuleset)
+				if ok and val then isRP = true end
+			end
+		end
+		if type(C_GameRules.IsHardcoreActive) == "function" then
+			local ok, val = pcall(C_GameRules.IsHardcoreActive)
+			if ok and val then isHC = true end
+		end
+	end
+	local key = string.format("%s:%s:%s:%s:%s", tostring(serverID), tostring(recordID), tostring(mode), isRP and "RP" or "STD", isHC and "HC" or "N")
+	local label = isRP and "RP" or "Normal"
+	if isHC then label = label .. " (HC)" end
+	return key, label
+end
+
+function NS:IsSameFactionAndRuleset(char)
+	if not char then return false end
+	local curFaction = UnitFactionGroup("player")
+	if curFaction and char.faction and char.faction ~= curFaction then
+		return false
+	end
+	-- Always check GUID server ID first (works immediately even for alts scanned before this update)
+	local curServerID = GetServerIDFromGUID(UnitGUID("player"))
+	local charServerID = GetServerIDFromGUID(char.guid)
+	if curServerID and charServerID and curServerID ~= charServerID then
+		return false
+	end
+	local curRuleset = NS:GetCurrentRuleset()
+	if curRuleset and char.ruleset and char.ruleset ~= curRuleset then
+		return false
+	end
+	return true
+end
+
 -- Formatting helpers
 function NS:FormatMoney(copper)
 	copper = math.floor(copper or 0)
@@ -135,11 +189,11 @@ function NS:GetItemIDFromLink(link)
 	return id and tonumber(id) or nil
 end
 
-function NS:GetSortedCharacters(sortKey, ascending)
+function NS:GetSortedCharacters(sortKey, ascending, includeAll)
 	local list = {}
 	if not AltTabDB or not AltTabDB.characters then return list end
 	for guid, data in pairs(AltTabDB.characters) do
-		if data.name and data.name ~= "Unknown" then
+		if data.name and data.name ~= "Unknown" and (includeAll or NS:IsSameFactionAndRuleset(data)) then
 			table.insert(list, data)
 		end
 	end
@@ -374,11 +428,14 @@ NS:RegisterEvent("ADDON_LOADED", function(_, loadedName)
 	AltTabDB.characters = AltTabDB.characters or {}
 	AltTabDB.settings = AltTabDB.settings or {}
 	if AltTabDB.settings.minimapAngle == nil then AltTabDB.settings.minimapAngle = 215 end
+	if AltTabDB.settings.showMinimap == nil then AltTabDB.settings.showMinimap = true end
 	if AltTabDB.settings.showTooltips == nil then AltTabDB.settings.showTooltips = true end
+	if AltTabDB.settings.theme == nil then AltTabDB.settings.theme = "blizzard" end
 	if AltTabDB.settings.windowWidth == nil then AltTabDB.settings.windowWidth = 1040 end
 	if AltTabDB.settings.windowHeight == nil then AltTabDB.settings.windowHeight = 660 end
 	if AltTabDB.settings.legacyRestedRate == nil then AltTabDB.settings.legacyRestedRate = 1.0 end
 	if AltTabDB.settings.legacyRestedCap == nil then AltTabDB.settings.legacyRestedCap = 1.5 end
+	if NS.ApplyTheme then NS:ApplyTheme(AltTabDB.settings.theme) end
 	NS:Fire("DB_READY")
 end)
 
@@ -390,6 +447,10 @@ SlashCmdList["ALTTAB"] = function(msg)
 	if msg == "scan" then
 		NS:ScanAll()
 		NS:Print("Character data refreshed.")
+	elseif msg == "minimap" then
+		AltTabDB.settings.showMinimap = not AltTabDB.settings.showMinimap
+		if NS.UpdateMinimapVisibility then NS:UpdateMinimapVisibility() end
+		NS:Print("Minimap icon " .. (AltTabDB.settings.showMinimap and "shown." or "hidden."))
 	elseif msg == "legacydebug" then
 		local found = {}
 		for k in pairs(_G) do

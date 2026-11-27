@@ -1,0 +1,7 @@
+package-as: AltTab
+
+ignore:
+  - Media
+  - Releases
+  - package.ps1
+  - README.md

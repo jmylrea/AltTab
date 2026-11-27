@@ -5,3 +5,6 @@ desktop.ini
 *.tmp
 .vscode/
 .idea/
+Media/
+Releases/
+*.zip

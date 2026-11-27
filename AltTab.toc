@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: |cff00d99bAltTab|r
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
-## Notes: Modern Ellesmere-inspired alt manager for World of Warcraft Forever
-## Author: Custom
+## Notes: Account-wide alt manager for World of Warcraft Forever
+## Author: jmylrea
 ## Version: 0.1.0
 ## SavedVariables: AltTabDB
 
@@ -17,3 +17,4 @@ UI\PageEquipment.lua
 UI\PageReputations.lua
 UI\PageSearch.lua
 UI\PageLockouts.lua
+UI\PageSettings.lua

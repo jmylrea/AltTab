@@ -5,50 +5,84 @@ local Page = {}
 local currentSubTab = "summary"
 local sortKey = "level"
 local sortAsc = false
+local showZeroCurrencies = false
 
 local COLUMNS = {
 	summary = {
-		{ key = "name",         label = "Character",  w = 175, align = "LEFT" },
-		{ key = "level",        label = "Lvl",        w = 48,  align = "CENTER" },
-		{ key = "avgItemLevel", label = "iLvl",       w = 58,  align = "CENTER" },
-		{ key = "restXP",       label = "Rested",     w = 72,  align = "CENTER" },
-		{ key = "money",        label = "Gold",       w = 140, align = "RIGHT" },
-		{ key = "zone",         label = "Location",   w = 155, align = "LEFT" },
-		{ key = "lastSeen",     label = "Last Seen",  w = 88,  align = "RIGHT" },
+		{ key = "name",         label = "Character",  w = 155, align = "LEFT" },
+		{ key = "level",        label = "Lvl",        w = 42,  align = "CENTER" },
+		{ key = "avgItemLevel", label = "iLvl",       w = 48,  align = "CENTER" },
+		{ key = "restXP",       label = "Rested",     w = 56,  align = "CENTER" },
+		{ key = "money",        label = "Gold",       w = 115, align = "RIGHT" },
+		{ key = "zone",         label = "Location",   w = 132, align = "LEFT" },
+		{ key = "lastSeen",     label = "Last Seen",  w = 68,  align = "RIGHT" },
 	},
 	bags = {
-		{ key = "name",      label = "Character",  w = 185, align = "LEFT" },
-		{ key = "bagSlots",  label = "Bags",       w = 150, align = "CENTER" },
-		{ key = "bagFree",   label = "Free Bags",  w = 100, align = "CENTER" },
-		{ key = "bankSlots", label = "Bank",       w = 190, align = "CENTER" },
-		{ key = "bankFree",  label = "Free Bank",  w = 100, align = "CENTER" },
+		{ key = "name",      label = "Character",  w = 155, align = "LEFT" },
+		{ key = "bagSlots",  label = "Bags",       w = 128, align = "CENTER" },
+		{ key = "bagFree",   label = "Free Bags",  w = 76,  align = "CENTER" },
+		{ key = "bankSlots", label = "Bank",       w = 155, align = "CENTER" },
+		{ key = "bankFree",  label = "Free Bank",  w = 76,  align = "CENTER" },
 	},
 	professions = {
-		{ key = "name",     label = "Character",    w = 185, align = "LEFT" },
-		{ key = "prof1",    label = "Profession 1", w = 155, align = "LEFT" },
-		{ key = "prof2",    label = "Profession 2", w = 155, align = "LEFT" },
-		{ key = "cooking",  label = "Cooking",      w = 85,  align = "CENTER" },
-		{ key = "firstAid", label = "First Aid",    w = 85,  align = "CENTER" },
-		{ key = "fishing",  label = "Fishing",      w = 85,  align = "CENTER" },
+		{ key = "name",     label = "Character", w = 155, align = "LEFT" },
+		{ key = "prof1",    label = "Prof 1",    w = 96,  align = "LEFT" },
+		{ key = "prof2",    label = "Prof 2",    w = 96,  align = "LEFT" },
+		{ key = "cooking",  label = "Cooking",   w = 70,  align = "CENTER" },
+		{ key = "firstAid", label = "First Aid", w = 70,  align = "CENTER" },
+		{ key = "fishing",  label = "Fishing",   w = 70,  align = "CENTER" },
 	},
 	activity = {
-		{ key = "name",     label = "Character",   w = 185, align = "LEFT" },
-		{ key = "mails",    label = "Mail",        w = 80,  align = "CENTER" },
-		{ key = "quests",   label = "Quests",      w = 80,  align = "CENTER" },
-		{ key = "lockouts", label = "Lockouts",    w = 90,  align = "CENTER" },
-		{ key = "played",   label = "Played",      w = 110, align = "RIGHT" },
-		{ key = "guildName",label = "Guild",       w = 180, align = "LEFT" },
+		{ key = "name",     label = "Character",   w = 155, align = "LEFT" },
+		{ key = "mails",    label = "Mail",        w = 54,  align = "CENTER" },
+		{ key = "quests",   label = "Quests",      w = 60,  align = "CENTER" },
+		{ key = "lockouts", label = "Lockouts",    w = 68,  align = "CENTER" },
+		{ key = "played",   label = "Played",      w = 88,  align = "RIGHT" },
+		{ key = "guildName",label = "Guild",       w = 155, align = "LEFT" },
 	},
+}
+
+local function GetProfRankColorHex(rank)
+	rank = tonumber(rank) or 0
+	if rank >= 300 then
+		return "|cff00d99b" -- Emerald (300+)
+	elseif rank >= 225 then
+		return "|cffffd740" -- Yellow (225-299)
+	elseif rank >= 150 then
+		return "|cffff9b42" -- Orange (150-224)
+	elseif rank >= 75 then
+		return "|cffeb4f4f" -- Red (75-149)
+	else
+		return "|cff99a5b8" -- Grey (0-74)
+	end
+end
+
+local PROF_ICONS = {
+	["alchemy"]        = "Interface\\Icons\\Trade_Alchemy",
+	["blacksmithing"]  = "Interface\\Icons\\Trade_BlackSmithing",
+	["enchanting"]     = "Interface\\Icons\\Trade_Engraving",
+	["engineering"]    = "Interface\\Icons\\Trade_Engineering",
+	["herbalism"]      = "Interface\\Icons\\Trade_Herbalism",
+	["leatherworking"] = "Interface\\Icons\\Trade_LeatherWorking",
+	["mining"]         = "Interface\\Icons\\Trade_Mining",
+	["skinning"]       = "Interface\\Icons\\INV_Misc_Pelt_Wolf_01",
+	["tailoring"]      = "Interface\\Icons\\Trade_Tailoring",
+	["cooking"]        = "Interface\\Icons\\INV_Misc_Food_15",
+	["first aid"]      = "Interface\\Icons\\Spell_Holy_SealOfSacrifice",
+	["fishing"]        = "Interface\\Icons\\Trade_Fishing",
 }
 
 local function FormatProf(p)
 	if not p or not p.name then return "|cff555d6b--|r" end
-	return string.format("%s |cff00d99b%d|r|cff666d7a/%d|r", p.name, p.rank or 0, p.maxRank or 0)
+	local rank = p.rank or 0
+	local icon = p.icon or PROF_ICONS[p.name:lower()] or "Interface\\Icons\\INV_Misc_QuestionMark"
+	local iconTag = string.format("|T%s:15:15:0:0:64:64:4:60:4:60|t", tostring(icon))
+	return string.format("%s  %s%d|r|cff666d7a/%d|r", iconTag, GetProfRankColorHex(rank), rank, p.maxRank or 0)
 end
 
 local function FormatProfShort(p)
 	if not p or not p.rank or p.rank == 0 then return "|cff555d6b--|r" end
-	return string.format("|cff00d99b%d|r|cff666d7a/%d|r", p.rank, p.maxRank or 0)
+	return string.format("%s%d|r|cff666d7a/%d|r", GetProfRankColorHex(p.rank), p.rank, p.maxRank or 0)
 end
 
 local function GetCellValue(char, key)
@@ -102,9 +136,13 @@ local function GetCellValue(char, key)
 		return string.format("%s%d|r|cff666d7a / %d|r", col, free, total)
 	elseif key == "bankSlots" then
 		if not char.bankVisited then return "|cff555d6bNot visited|r" end
+		local lastBank = 12
+		if char.bank then
+			if char.bank[14] and (char.bank[14].size or 0) > 0 then lastBank = 14
+			elseif char.bank[13] and (char.bank[13].size or 0) > 0 then lastBank = 13 end
+		end
 		local parts = {}
-		local order = { -1, 6, 7, 8, 9, 10, 11, 12 }
-		for _, bagID in ipairs(order) do
+		for bagID = 6, lastBank do
 			local sz = (char.bank and char.bank[bagID] and char.bank[bagID].size) or 0
 			if sz > 0 then
 				table.insert(parts, "|cffffffff" .. sz .. "|r")
@@ -151,12 +189,13 @@ function Page:Create(parent)
 
 	-- Sub-tab bar
 	local subTabs = {
-		{ id = "summary",     label = "Summary",     w = 88 },
-		{ id = "bags",        label = "Bags & Bank", w = 98 },
-		{ id = "professions", label = "Professions", w = 94 },
-		{ id = "cooldowns",   label = "Cooldowns",   w = 92 },
-		{ id = "activity",    label = "Activity",    w = 82 },
-		{ id = "alerts",      label = "Alerts",      w = 94 },
+		{ id = "summary",     label = "Summary",     w = 76 },
+		{ id = "bags",        label = "Bags & Bank", w = 88 },
+		{ id = "professions", label = "Professions", w = 84 },
+		{ id = "currencies",  label = "Currencies",  w = 82 },
+		{ id = "activity",    label = "Activity",    w = 70 },
+		{ id = "cooldowns",   label = "Cooldowns",   w = 82 },
+		{ id = "alerts",      label = "Alerts",      w = 82 },
 	}
 	f.subButtons = {}
 	local x = 0
@@ -167,8 +206,15 @@ function Page:Create(parent)
 		end)
 		btn:SetPoint("TOPLEFT", f, "TOPLEFT", x, 0)
 		f.subButtons[st.id] = btn
-		x = x + st.w + 6
+		x = x + st.w + 5
 	end
+
+	f.zeroCurrToggle = NS:CreatePillButton(f, "Show Zeroes", 96, 26, function()
+		showZeroCurrencies = not showZeroCurrencies
+		Page:Refresh()
+	end)
+	f.zeroCurrToggle:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, 0)
+	f.zeroCurrToggle:Hide()
 
 	-- Table Card Container
 	local card = CreateFrame("Frame", nil, f)
@@ -210,6 +256,8 @@ function Page:Create(parent)
 	f.rows = {}
 	f.alertRows = {}
 	f.cdRows = {}
+	f.currRows = {}
+	f.currHeaders = {}
 
 	f.emptyAlerts = NS:CreateText(card, 12, Theme.TEXT_MUTED, "CENTER")
 	f.emptyAlerts:SetPoint("CENTER")
@@ -220,6 +268,11 @@ function Page:Create(parent)
 	f.emptyCooldowns:SetPoint("CENTER")
 	f.emptyCooldowns:SetText("No profession cooldowns recorded yet. Open a profession window on an alt with a cooldown to track it.")
 	f.emptyCooldowns:Hide()
+
+	f.emptyCurrencies = NS:CreateText(card, 12, Theme.TEXT_MUTED, "CENTER")
+	f.emptyCurrencies:SetPoint("CENTER")
+	f.emptyCurrencies:SetText("No currencies earned across your characters yet.")
+	f.emptyCurrencies:Hide()
 
 	self.ui = f
 	return f
@@ -242,23 +295,284 @@ function Page:Refresh()
 	for id, btn in pairs(f.subButtons) do
 		btn:SetActive(id == currentSubTab)
 	end
+	f.zeroCurrToggle:SetShown(currentSubTab == "currencies")
+	f.zeroCurrToggle:SetActive(showZeroCurrencies)
+	f.zeroCurrToggle.label:SetText(showZeroCurrencies and "Hide Zeroes" or "Show Zeroes")
+
+	-- Currencies matrix view (Rows = Characters + Total row, Columns = Currency icons)
+	if currentSubTab == "currencies" then
+		for _, b in ipairs(f.headerButtons) do
+			b:Hide()
+			if b.icon then b.icon:Hide() end
+			b:SetScript("OnEnter", nil)
+			b:SetScript("OnLeave", nil)
+		end
+		for _, r in ipairs(f.rows) do r:Hide() end
+		for _, r in ipairs(f.alertRows) do r:Hide() end
+		for _, r in ipairs(f.cdRows) do r:Hide() end
+		for _, r in ipairs(f.currRows) do r:Hide() end
+		for _, h in ipairs(f.currHeaders) do h:Hide() end
+		f.emptyAlerts:Hide()
+		f.emptyCooldowns:Hide()
+		f.headerClip:Show()
+		f.scrollWrap:ClearAllPoints()
+		f.scrollWrap:SetPoint("TOPLEFT", f.headerClip, "BOTTOMLEFT", 0, -2)
+		f.scrollWrap:SetPoint("BOTTOMRIGHT", f.scrollWrap:GetParent(), "BOTTOMRIGHT", -2, 2)
+
+		local chars = NS:GetSortedCharacters(sortKey, sortAsc)
+
+		-- Aggregate all currencies across visible characters
+		local currMap = {}
+		local currList = {}
+		for _, char in ipairs(chars) do
+			if char.currencies then
+				for key, c in pairs(char.currencies) do
+					local entry = currMap[key]
+					if not entry then
+						entry = {
+							key = key,
+							id = c.id,
+							name = c.name or tostring(key),
+							header = c.header or "Miscellaneous",
+							icon = c.icon,
+							total = 0,
+							byChar = {},
+						}
+						currMap[key] = entry
+						table.insert(currList, entry)
+					end
+					if not entry.icon and c.icon then entry.icon = c.icon end
+					local qty = c.count or 0
+					entry.byChar[char.guid] = qty
+					entry.total = entry.total + qty
+				end
+			end
+		end
+
+		local visible = {}
+		for _, entry in ipairs(currList) do
+			if showZeroCurrencies or entry.total > 0 then
+				table.insert(visible, entry)
+			end
+		end
+		table.sort(visible, function(a, b)
+			if a.header ~= b.header then return a.header < b.header end
+			if a.total ~= b.total then return a.total > b.total end
+			return a.name < b.name
+		end)
+
+		local nameColW = 155
+		local currColW = 48
+
+		-- Column 1 header: Character
+		local hx = 8
+		local hBtn1 = f.headerButtons[1]
+		if not hBtn1 then
+			hBtn1 = CreateFrame("Button", nil, f.headerRow)
+			hBtn1.label = NS:CreateText(hBtn1, 11, Theme.TEXT_MUTED, "LEFT")
+			hBtn1.label:SetAllPoints(hBtn1)
+			f.headerButtons[1] = hBtn1
+		end
+		hBtn1:ClearAllPoints()
+		hBtn1:SetPoint("TOPLEFT", f.headerRow, "TOPLEFT", hx, 0)
+		hBtn1:SetSize(nameColW, 30)
+		hBtn1.label:SetJustifyH("LEFT")
+		hBtn1.label:SetText("Character")
+		hBtn1.label:Show()
+		if hBtn1.icon then hBtn1.icon:Hide() end
+		hBtn1:SetScript("OnClick", function()
+			if sortKey == "name" then sortAsc = not sortAsc else sortKey = "name"; sortAsc = true end
+			Page:Refresh()
+		end)
+		hBtn1:SetScript("OnEnter", nil)
+		hBtn1:SetScript("OnLeave", nil)
+		hBtn1:Show()
+		hx = hx + nameColW + 6
+
+		-- Currency icon column headers
+		for idx, entry in ipairs(visible) do
+			local btn = f.headerButtons[idx + 1]
+			if not btn then
+				btn = CreateFrame("Button", nil, f.headerRow)
+				btn.label = NS:CreateText(btn, 11, Theme.TEXT_MUTED, "CENTER")
+				btn.label:SetAllPoints(btn)
+				f.headerButtons[idx + 1] = btn
+			end
+			if not btn.icon then
+				btn.icon = btn:CreateTexture(nil, "ARTWORK")
+				btn.icon:SetSize(20, 20)
+				btn.icon:SetPoint("CENTER", btn, "CENTER", 0, 0)
+				btn.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+			end
+			btn:ClearAllPoints()
+			btn:SetPoint("TOPLEFT", f.headerRow, "TOPLEFT", hx, 0)
+			btn:SetSize(currColW, 30)
+			if entry.icon then
+				btn.icon:SetTexture(entry.icon)
+				btn.icon:Show()
+				btn.label:SetText("")
+			else
+				btn.icon:Hide()
+				btn.label:SetJustifyH("CENTER")
+				btn.label:SetText((entry.name or "?"):sub(1, 5))
+			end
+			btn:SetScript("OnClick", nil)
+			btn:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_TOP")
+				if entry.id and GameTooltip.SetCurrencyByID then
+					GameTooltip:SetCurrencyByID(entry.id)
+				else
+					GameTooltip:AddLine(entry.name, 0.0, 0.85, 0.61)
+				end
+				GameTooltip:AddLine(" ")
+				GameTooltip:AddDoubleLine("|cff00d99bAccount Total|r", "|cffffffff" .. BreakUpLargeNumbers(entry.total) .. "|r")
+				GameTooltip:Show()
+			end)
+			btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+			btn:Show()
+			hx = hx + currColW + 4
+		end
+
+		local totalW = hx + 6
+		f.headerRow:SetWidth(math.max(totalW, math.max(1, f.headerClip:GetWidth())))
+
+		f.emptyCurrencies:SetShown(#visible == 0)
+		if #visible == 0 then
+			f.scrollWrap:UpdateScroll(40, totalW)
+			return
+		end
+
+		local rowH = 30
+		local y = 0
+
+		for i, char in ipairs(chars) do
+			local row = f.currRows[i]
+			if not row then
+				row = CreateFrame("Button", nil, f.scrollWrap.content)
+				row.bg = NS:ApplySolidBG(row, Theme.BG_ROW_ALT)
+				row.nameFS = NS:CreateText(row, 11, Theme.TEXT_PRIMARY, "LEFT")
+				row.cells = {}
+				f.currRows[i] = row
+			end
+			row:ClearAllPoints()
+			row:SetPoint("TOPLEFT", f.scrollWrap.content, "TOPLEFT", 0, -y)
+			row:SetPoint("TOPRIGHT", f.scrollWrap.content, "TOPRIGHT", 0, -y)
+			row:SetHeight(rowH)
+
+			local baseAlpha = (i % 2 == 0) and 0.55 or 0.18
+			row.baseAlpha = baseAlpha
+			row.bg:SetVertexColor(Theme.BG_ROW_ALT[1], Theme.BG_ROW_ALT[2], Theme.BG_ROW_ALT[3], baseAlpha)
+
+			row.nameFS:ClearAllPoints()
+			row.nameFS:SetPoint("LEFT", row, "LEFT", 8, 0)
+			row.nameFS:SetSize(nameColW, rowH)
+			row.nameFS:SetText(GetCellValue(char, "name"))
+
+			local cx = 8 + nameColW + 6
+			for cIdx, entry in ipairs(visible) do
+				local fs = row.cells[cIdx]
+				if not fs then
+					fs = NS:CreateText(row, 11, Theme.TEXT_PRIMARY, "CENTER")
+					row.cells[cIdx] = fs
+				end
+				fs:ClearAllPoints()
+				fs:SetPoint("LEFT", row, "LEFT", cx, 0)
+				fs:SetSize(currColW, rowH)
+				local qty = entry.byChar[char.guid] or 0
+				fs:SetText(qty > 0 and ("|cffffffff" .. BreakUpLargeNumbers(qty) .. "|r") or "|cff555d6b--|r")
+				fs:Show()
+				cx = cx + currColW + 4
+			end
+			for cIdx = #visible + 1, #row.cells do
+				row.cells[cIdx]:Hide()
+			end
+
+			row:SetScript("OnEnter", function(self)
+				self.bg:SetVertexColor(Theme.BG_ROW_HOVER[1], Theme.BG_ROW_HOVER[2], Theme.BG_ROW_HOVER[3], 0.85)
+			end)
+			row:SetScript("OnLeave", function(self)
+				self.bg:SetVertexColor(Theme.BG_ROW_ALT[1], Theme.BG_ROW_ALT[2], Theme.BG_ROW_ALT[3], self.baseAlpha)
+			end)
+			row:SetScript("OnClick", function()
+				NS:InspectCharacter(char.guid, "containers")
+			end)
+
+			row:Show()
+			y = y + rowH
+		end
+
+		-- Bottom Account Total row
+		local totIdx = #chars + 1
+		local totRow = f.currRows[totIdx]
+		if not totRow then
+			totRow = CreateFrame("Button", nil, f.scrollWrap.content)
+			totRow.bg = NS:ApplySolidBG(totRow, Theme.BG_HEADER)
+			totRow.nameFS = NS:CreateText(totRow, 11, Theme.ACCENT, "LEFT")
+			totRow.cells = {}
+			f.currRows[totIdx] = totRow
+		end
+		totRow:ClearAllPoints()
+		totRow:SetPoint("TOPLEFT", f.scrollWrap.content, "TOPLEFT", 0, -y)
+		totRow:SetPoint("TOPRIGHT", f.scrollWrap.content, "TOPRIGHT", 0, -y)
+		totRow:SetHeight(rowH)
+		totRow.bg:SetVertexColor(Theme.BG_HEADER[1], Theme.BG_HEADER[2], Theme.BG_HEADER[3], 0.9)
+
+		totRow.nameFS:ClearAllPoints()
+		totRow.nameFS:SetPoint("LEFT", totRow, "LEFT", 8, 0)
+		totRow.nameFS:SetSize(nameColW, rowH)
+		totRow.nameFS:SetText("|cff00d99bTotal|r")
+
+		local cx = 8 + nameColW + 6
+		for cIdx, entry in ipairs(visible) do
+			local fs = totRow.cells[cIdx]
+			if not fs then
+				fs = NS:CreateText(totRow, 11, Theme.ACCENT, "CENTER")
+				totRow.cells[cIdx] = fs
+			end
+			fs:ClearAllPoints()
+			fs:SetPoint("LEFT", totRow, "LEFT", cx, 0)
+			fs:SetSize(currColW, rowH)
+			fs:SetText(entry.total > 0 and ("|cff00d99b" .. BreakUpLargeNumbers(entry.total) .. "|r") or "|cff555d6b0|r")
+			fs:Show()
+			cx = cx + currColW + 4
+		end
+		for cIdx = #visible + 1, #totRow.cells do
+			totRow.cells[cIdx]:Hide()
+		end
+		totRow:SetScript("OnEnter", nil)
+		totRow:SetScript("OnLeave", nil)
+		totRow:SetScript("OnClick", nil)
+		totRow:Show()
+		y = y + rowH
+
+		f.scrollWrap:UpdateScroll(y + 8, totalW)
+		return
+	end
 
 	-- Cooldowns view
 	if currentSubTab == "cooldowns" then
-		for _, b in ipairs(f.headerButtons) do b:Hide() end
+		for _, b in ipairs(f.headerButtons) do
+			b:Hide()
+			if b.icon then b.icon:Hide() end
+			b:SetScript("OnEnter", nil)
+			b:SetScript("OnLeave", nil)
+		end
 		for _, r in ipairs(f.rows) do r:Hide() end
 		for _, r in ipairs(f.alertRows) do r:Hide() end
+		for _, r in ipairs(f.currRows) do r:Hide() end
+		for _, h in ipairs(f.currHeaders) do h:Hide() end
 		f.emptyAlerts:Hide()
+		f.emptyCurrencies:Hide()
 		f.headerClip:Show()
 		f.scrollWrap:ClearAllPoints()
 		f.scrollWrap:SetPoint("TOPLEFT", f.headerClip, "BOTTOMLEFT", 0, -2)
 		f.scrollWrap:SetPoint("BOTTOMRIGHT", f.scrollWrap:GetParent(), "BOTTOMRIGHT", -2, 2)
 
 		local cdCols = {
-			{ label = "Character",          w = 175, align = "LEFT" },
-			{ label = "Profession",         w = 135, align = "LEFT" },
-			{ label = "Recipe / Cooldown",  w = 240, align = "LEFT" },
-			{ label = "Status / Time Left", w = 150, align = "RIGHT" },
+			{ label = "Character",          w = 155, align = "LEFT" },
+			{ label = "Profession",         w = 115, align = "LEFT" },
+			{ label = "Recipe / Cooldown",  w = 210, align = "LEFT" },
+			{ label = "Status / Time Left", w = 125, align = "RIGHT" },
 		}
 		local hx = 14
 		for i, col in ipairs(cdCols) do
@@ -322,19 +636,19 @@ function Page:Refresh()
 
 				row.owner = NS:CreateText(row, 11, Theme.TEXT_PRIMARY, "LEFT")
 				row.owner:SetPoint("LEFT", 14, 0)
-				row.owner:SetWidth(175)
+				row.owner:SetWidth(155)
 
 				row.prof = NS:CreateText(row, 11, Theme.TEXT_MUTED, "LEFT")
 				row.prof:SetPoint("LEFT", row.owner, "RIGHT", 8, 0)
-				row.prof:SetWidth(135)
+				row.prof:SetWidth(115)
 
 				row.recipe = NS:CreateText(row, 11, Theme.TEXT_PRIMARY, "LEFT")
 				row.recipe:SetPoint("LEFT", row.prof, "RIGHT", 8, 0)
-				row.recipe:SetWidth(240)
+				row.recipe:SetWidth(210)
 
 				row.status = NS:CreateText(row, 11, Theme.ACCENT, "RIGHT")
 				row.status:SetPoint("LEFT", row.recipe, "RIGHT", 8, 0)
-				row.status:SetWidth(150)
+				row.status:SetWidth(125)
 
 				f.cdRows[i] = row
 			end
@@ -386,7 +700,10 @@ function Page:Refresh()
 		for _, b in ipairs(f.headerButtons) do b:Hide() end
 		for _, r in ipairs(f.rows) do r:Hide() end
 		for _, r in ipairs(f.cdRows) do r:Hide() end
+		for _, r in ipairs(f.currRows) do r:Hide() end
+		for _, h in ipairs(f.currHeaders) do h:Hide() end
 		f.emptyCooldowns:Hide()
+		f.emptyCurrencies:Hide()
 		f.headerClip:Hide()
 		f.scrollWrap:ClearAllPoints()
 		f.scrollWrap:SetPoint("TOPLEFT", f.headerClip, "TOPLEFT", 0, -4)
@@ -467,8 +784,11 @@ function Page:Refresh()
 	-- Standard table views
 	f.emptyAlerts:Hide()
 	f.emptyCooldowns:Hide()
+	f.emptyCurrencies:Hide()
 	for _, r in ipairs(f.alertRows) do r:Hide() end
 	for _, r in ipairs(f.cdRows) do r:Hide() end
+	for _, r in ipairs(f.currRows) do r:Hide() end
+	for _, h in ipairs(f.currHeaders) do h:Hide() end
 	f.headerClip:Show()
 	f.scrollWrap:ClearAllPoints()
 	f.scrollWrap:SetPoint("TOPLEFT", f.headerClip, "BOTTOMLEFT", 0, -2)
@@ -477,8 +797,13 @@ function Page:Refresh()
 	local cols = COLUMNS[currentSubTab] or COLUMNS.summary
 
 	-- Rebuild column headers
-	for _, b in ipairs(f.headerButtons) do b:Hide() end
-	local x = 10
+	for _, b in ipairs(f.headerButtons) do
+		b:Hide()
+		if b.icon then b.icon:Hide() end
+		b:SetScript("OnEnter", nil)
+		b:SetScript("OnLeave", nil)
+	end
+	local x = 8
 	for i, col in ipairs(cols) do
 		local btn = f.headerButtons[i]
 		if not btn then
@@ -503,7 +828,7 @@ function Page:Refresh()
 			Page:Refresh()
 		end)
 		btn:Show()
-		x = x + col.w + 8
+		x = x + col.w + 6
 	end
 
 	local totalWidth = x + 6
@@ -554,6 +879,16 @@ function Page:Refresh()
 					GameTooltip:AddLine("Not in a rested area (1/4 offline rate)", 0.95, 0.45, 0.35)
 				end
 			end
+			if char.professions and (char.professions.prof1 or char.professions.prof2) then
+				GameTooltip:AddLine(" ")
+				GameTooltip:AddLine("Professions:", 0.0, 0.85, 0.61)
+				for _, pKey in ipairs({ "prof1", "prof2", "cooking", "firstAid", "fishing" }) do
+					local p = char.professions[pKey]
+					if p and p.name then
+						GameTooltip:AddDoubleLine(p.name, string.format("%s%d|r/%d", GetProfRankColorHex(p.rank or 0), p.rank or 0, p.maxRank or 0), 0.85, 0.88, 0.92, 0.6, 0.65, 0.72)
+					end
+				end
+			end
 			if char.cooldowns and next(char.cooldowns) then
 				GameTooltip:AddLine(" ")
 				GameTooltip:AddLine("Profession Cooldowns:", 0.0, 0.85, 0.61)
@@ -578,7 +913,7 @@ function Page:Refresh()
 			end
 		end)
 
-		local cx = 10
+		local cx = 8
 		for cIdx, col in ipairs(cols) do
 			local fs = row.cells[cIdx]
 			if not fs then
@@ -591,7 +926,7 @@ function Page:Refresh()
 			fs:SetJustifyH(col.align or "LEFT")
 			fs:SetText(GetCellValue(char, col.key))
 			fs:Show()
-			cx = cx + col.w + 8
+			cx = cx + col.w + 6
 		end
 		for cIdx = #cols + 1, #row.cells do
 			row.cells[cIdx]:Hide()

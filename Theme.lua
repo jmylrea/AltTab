@@ -1,37 +1,87 @@
 local _, NS = ...
 
--- Ellesmere-inspired dark modern palette
-local Theme = {
-	BG_MAIN       = { 0.067, 0.075, 0.094, 0.97 }, -- deep obsidian charcoal
-	BG_SIDEBAR    = { 0.051, 0.059, 0.075, 0.99 }, -- darker left navigation rail
-	BG_HEADER     = { 0.082, 0.094, 0.118, 0.98 }, -- subtle elevated top band
-	BG_CARD       = { 0.098, 0.110, 0.137, 0.95 }, -- card / table container
-	BG_ROW_ALT    = { 0.082, 0.094, 0.118, 0.70 }, -- alternating table row
-	BG_ROW_HOVER  = { 0.137, 0.165, 0.208, 0.85 }, -- hover highlight
-	BG_INPUT      = { 0.043, 0.051, 0.067, 0.98 }, -- search / input fill
+-- Dual Theme Palettes: Modern Dark (Ellesmere-inspired) & Blizzard Default (WoW Forever UI)
+NS.Themes = {
+	modern = {
+		BG_MAIN       = { 0.067, 0.075, 0.094, 0.97 }, -- deep obsidian charcoal
+		BG_SIDEBAR    = { 0.051, 0.059, 0.075, 0.99 }, -- darker left navigation rail
+		BG_HEADER     = { 0.082, 0.094, 0.118, 0.98 }, -- subtle elevated top band
+		BG_CARD       = { 0.098, 0.110, 0.137, 0.95 }, -- card / table container
+		BG_ROW_ALT    = { 0.082, 0.094, 0.118, 0.70 }, -- alternating table row
+		BG_ROW_HOVER  = { 0.137, 0.165, 0.208, 0.85 }, -- hover highlight
+		BG_INPUT      = { 0.043, 0.051, 0.067, 0.98 }, -- search / input fill
 
-	BORDER        = { 0.173, 0.196, 0.243, 0.90 }, -- crisp 1px structural border
-	BORDER_SUBTLE = { 0.125, 0.145, 0.184, 0.70 }, -- soft divider
-	BORDER_FOCUS  = { 0.000, 0.851, 0.608, 0.95 }, -- emerald accent border
+		BORDER        = { 0.173, 0.196, 0.243, 0.90 }, -- crisp 1px structural border
+		BORDER_SUBTLE = { 0.125, 0.145, 0.184, 0.70 }, -- soft divider
+		BORDER_FOCUS  = { 0.000, 0.851, 0.608, 0.95 }, -- emerald accent border
 
-	ACCENT        = { 0.000, 0.851, 0.608, 1.00 }, -- Ellesmere-style emerald/mint
-	ACCENT_SOFT   = { 0.000, 0.851, 0.608, 0.16 }, -- subtle active pill fill
-	ACCENT_HEX    = "00d99b",
+		ACCENT        = { 0.000, 0.851, 0.608, 1.00 }, -- Ellesmere-style emerald/mint
+		ACCENT_SOFT   = { 0.000, 0.851, 0.608, 0.16 }, -- subtle active pill fill
+		ACCENT_HEX    = "00d99b",
 
-	TEXT_PRIMARY  = { 0.941, 0.953, 0.973, 1.00 },
-	TEXT_MUTED    = { 0.600, 0.647, 0.725, 1.00 },
-	TEXT_DIM      = { 0.420, 0.463, 0.533, 1.00 },
+		TEXT_PRIMARY  = { 0.941, 0.953, 0.973, 1.00 },
+		TEXT_MUTED    = { 0.600, 0.647, 0.725, 1.00 },
+		TEXT_DIM      = { 0.420, 0.463, 0.533, 1.00 },
 
-	GOLD          = { 1.000, 0.843, 0.250, 1.00 },
-	ALLIANCE      = { 0.290, 0.565, 0.949, 1.00 },
-	HORDE         = { 0.898, 0.278, 0.278, 1.00 },
-	SUCCESS       = { 0.200, 0.839, 0.541, 1.00 },
-	WARNING       = { 0.961, 0.733, 0.255, 1.00 },
-	DANGER        = { 0.922, 0.310, 0.310, 1.00 },
+		GOLD          = { 1.000, 0.843, 0.250, 1.00 },
+		ALLIANCE      = { 0.290, 0.565, 0.949, 1.00 },
+		HORDE         = { 0.898, 0.278, 0.278, 1.00 },
+		SUCCESS       = { 0.200, 0.839, 0.541, 1.00 },
+		WARNING       = { 0.961, 0.733, 0.255, 1.00 },
+		DANGER        = { 0.922, 0.310, 0.310, 1.00 },
 
-	FONT          = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF",
+		FONT          = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF",
+	},
+	blizzard = {
+		BG_MAIN       = { 0.095, 0.085, 0.075, 0.95 }, -- warm WoW dark stone
+		BG_SIDEBAR    = { 0.075, 0.065, 0.055, 0.96 }, -- deep recessed stone rail
+		BG_HEADER     = { 0.130, 0.112, 0.092, 0.96 }, -- warm bronze-tinted header
+		BG_CARD       = { 0.080, 0.072, 0.062, 0.92 }, -- recessed inset panel
+		BG_ROW_ALT    = { 0.135, 0.118, 0.098, 0.65 }, -- subtle warm zebra stripe
+		BG_ROW_HOVER  = { 0.280, 0.215, 0.110, 0.65 }, -- warm gold hover glow
+		BG_INPUT      = { 0.045, 0.040, 0.035, 0.98 }, -- dark sunken input box
+
+		BORDER        = { 0.480, 0.390, 0.230, 0.90 }, -- Blizzard metallic bronze-gold
+		BORDER_SUBTLE = { 0.300, 0.245, 0.155, 0.75 }, -- muted bronze divider
+		BORDER_FOCUS  = { 1.000, 0.820, 0.000, 0.98 }, -- WoW bright gold focus
+
+		ACCENT        = { 1.000, 0.820, 0.000, 1.00 }, -- WoW Classic gold
+		ACCENT_SOFT   = { 0.460, 0.090, 0.070, 0.68 }, -- Blizzard crimson button fill
+		ACCENT_HEX    = "ffd100",
+
+		TEXT_PRIMARY  = { 1.000, 0.960, 0.860, 1.00 }, -- warm parchment white
+		TEXT_MUTED    = { 0.780, 0.720, 0.580, 1.00 }, -- soft gold-tinted muted text
+		TEXT_DIM      = { 0.550, 0.500, 0.410, 1.00 }, -- dim warm stone text
+
+		GOLD          = { 1.000, 0.820, 0.000, 1.00 },
+		ALLIANCE      = { 0.290, 0.565, 0.949, 1.00 },
+		HORDE         = { 0.898, 0.278, 0.278, 1.00 },
+		SUCCESS       = { 0.200, 0.839, 0.541, 1.00 },
+		WARNING       = { 0.961, 0.733, 0.255, 1.00 },
+		DANGER        = { 0.922, 0.310, 0.310, 1.00 },
+
+		FONT          = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF",
+	},
 }
+
+local Theme = {}
 NS.Theme = Theme
+NS.ActiveThemeKey = "blizzard"
+
+function NS:ApplyTheme(key)
+	local src = NS.Themes[key] or NS.Themes.blizzard
+	NS.ActiveThemeKey = NS.Themes[key] and key or "blizzard"
+	for k, v in pairs(src) do
+		Theme[k] = v
+	end
+end
+
+function NS:IsBlizzardTheme()
+	return NS.ActiveThemeKey == "blizzard"
+end
+
+-- Initialize default palette immediately at load time
+NS:ApplyTheme("blizzard")
 
 local WHITE_TEX = "Interface\\Buttons\\WHITE8x8"
 

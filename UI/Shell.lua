@@ -1,7 +1,7 @@
 local _, NS = ...
 local Theme = NS.Theme
 
-local SIDEBAR_W = 206
+local SIDEBAR_W = 156
 local HEADER_H  = 56
 local FOOTER_H  = 34
 
@@ -12,9 +12,11 @@ local NAV_ITEMS = {
 	{ id = "reputations", label = "Reputations", desc = "Faction standings across all characters" },
 	{ id = "lockouts",    label = "Lockouts",    desc = "Active raid and dungeon lockouts for each character" },
 	{ id = "search",      label = "Search",      desc = "Instant item search across bags, bank, equipped & mail" },
+	{ id = "settings",    label = "Settings",    desc = "Customize appearance, minimap icon & addon behavior" },
 }
 
 local mainFrame
+local minimapButton
 local navButtons = {}
 local activePageID = "overview"
 
@@ -104,9 +106,58 @@ function NS:CreateShell()
 	local w = (AltTabDB and AltTabDB.settings and AltTabDB.settings.windowWidth) or 1040
 	local h = (AltTabDB and AltTabDB.settings and AltTabDB.settings.windowHeight) or 660
 
-	local f = CreateFrame("Frame", "AltTabMainFrame", UIParent)
+	local function SaveWindowPosition(frame)
+		if not AltTabDB or not AltTabDB.settings then return end
+		local point, _, relPoint, x, y = frame:GetPoint(1)
+		if point and relPoint then
+			AltTabDB.settings.windowPos = {
+				point = point,
+				relPoint = relPoint,
+				x = math.floor((x or 0) + 0.5),
+				y = math.floor((y or 0) + 0.5),
+			}
+		end
+	end
+
+	local isBlizz = NS:IsBlizzardTheme()
+	local f
+	if isBlizz then
+		local ok, created = pcall(CreateFrame, "Frame", "AltTabMainFrame", UIParent, "ButtonFrameTemplate")
+		if ok and created then
+			f = created
+			if ButtonFrameTemplate_HideButtonBar then ButtonFrameTemplate_HideButtonBar(f) end
+			if f.Inset then f.Inset:Hide() end
+			if f.SetTitle then
+				f:SetTitle("AltTab — Alt Manager")
+			elseif f.TitleContainer and f.TitleContainer.TitleText then
+				f.TitleContainer.TitleText:SetText("AltTab — Alt Manager")
+			elseif f.TitleText then
+				f.TitleText:SetText("AltTab — Alt Manager")
+			end
+			local portrait = (f.PortraitContainer and f.PortraitContainer.portrait) or f.portrait
+			if portrait then
+				if SetPortraitToTexture then
+					SetPortraitToTexture(portrait, "Interface\\Icons\\INV_Misc_Book_09")
+				else
+					portrait:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
+				end
+			end
+		else
+			isBlizz = false
+		end
+	end
+	if not f then
+		f = CreateFrame("Frame", "AltTabMainFrame", UIParent)
+	end
+	f.isBlizzardChrome = isBlizz
+
 	f:SetSize(w, h)
-	f:SetPoint("CENTER")
+	local pos = AltTabDB and AltTabDB.settings and AltTabDB.settings.windowPos
+	if pos and pos.point and pos.relPoint then
+		f:SetPoint(pos.point, UIParent, pos.relPoint, pos.x or 0, pos.y or 0)
+	else
+		f:SetPoint("CENTER")
+	end
 	f:SetFrameStrata("HIGH")
 	f:SetClampedToScreen(true)
 	f:SetMovable(true)
@@ -117,18 +168,28 @@ function NS:CreateShell()
 	f:EnableMouse(true)
 	f:RegisterForDrag("LeftButton")
 	f:SetScript("OnDragStart", function(self) self:StartMoving() end)
-	f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+	f:SetScript("OnDragStop", function(self)
+		self:StopMovingOrSizing()
+		SaveWindowPosition(self)
+	end)
 	f:Hide()
 
 	table.insert(UISpecialFrames, "AltTabMainFrame")
 
-	NS:ApplySolidBG(f, Theme.BG_MAIN, "BACKGROUND", 0)
-	NS:ApplyBorder(f, Theme.BORDER, 1)
+	if not isBlizz then
+		NS:ApplySolidBG(f, Theme.BG_MAIN, "BACKGROUND", 0)
+		NS:ApplyBorder(f, Theme.BORDER, 1)
+	end
 
 	-- Left Navigation Sidebar
 	local sidebar = CreateFrame("Frame", nil, f)
-	sidebar:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
-	sidebar:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 1, 1)
+	if isBlizz then
+		sidebar:SetPoint("TOPLEFT", f, "TOPLEFT", 6, -60)
+		sidebar:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 6, 6)
+	else
+		sidebar:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
+		sidebar:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 1, 1)
+	end
 	sidebar:SetWidth(SIDEBAR_W)
 	NS:ApplySolidBG(sidebar, Theme.BG_SIDEBAR)
 
@@ -139,33 +200,48 @@ function NS:CreateShell()
 	sideDiv:SetPoint("BOTTOMRIGHT", sidebar, "BOTTOMRIGHT", 0, 0)
 	sideDiv:SetWidth(1)
 
-	-- Brand Header with App Icon
-	local brandIconWrap = CreateFrame("Frame", nil, sidebar)
-	brandIconWrap:SetSize(28, 28)
-	brandIconWrap:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 14, -14)
-	NS:ApplySolidBG(brandIconWrap, Theme.BG_INPUT)
-	NS:ApplyBorder(brandIconWrap, Theme.ACCENT, 1)
+	-- Brand Header with App Icon (shown in Modern mode; Blizzard mode uses the native portrait & title bar)
+	if not isBlizz then
+		local brandIconWrap = CreateFrame("Frame", nil, sidebar)
+		brandIconWrap:SetSize(28, 28)
+		brandIconWrap:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 14, -14)
+		NS:ApplySolidBG(brandIconWrap, Theme.BG_INPUT)
+		NS:ApplyBorder(brandIconWrap, Theme.ACCENT, 1)
 
-	local brandIcon = brandIconWrap:CreateTexture(nil, "ARTWORK")
-	brandIcon:SetPoint("TOPLEFT", 2, -2)
-	brandIcon:SetPoint("BOTTOMRIGHT", -2, 2)
-	brandIcon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
-	brandIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		local brandIcon = brandIconWrap:CreateTexture(nil, "ARTWORK")
+		brandIcon:SetPoint("TOPLEFT", 2, -2)
+		brandIcon:SetPoint("BOTTOMRIGHT", -2, 2)
+		brandIcon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
+		brandIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
-	local brandTitle = NS:CreateText(sidebar, 16, Theme.TEXT_PRIMARY, "LEFT")
-	brandTitle:SetPoint("LEFT", brandIconWrap, "RIGHT", 10, 5)
-	brandTitle:SetText("AltTab")
+		local brandTitle = NS:CreateText(sidebar, 16, Theme.TEXT_PRIMARY, "LEFT")
+		brandTitle:SetPoint("LEFT", brandIconWrap, "RIGHT", 10, 5)
+		brandTitle:SetText("AltTab")
 
-	local brandSub = NS:CreateText(sidebar, 9, Theme.TEXT_DIM, "LEFT")
-	brandSub:SetPoint("TOPLEFT", brandTitle, "BOTTOMLEFT", 0, -2)
-	brandSub:SetText("FOREVER ALT MANAGER")
+		local brandSub = NS:CreateText(sidebar, 9, Theme.TEXT_DIM, "LEFT")
+		brandSub:SetPoint("TOPLEFT", brandTitle, "BOTTOMLEFT", 0, -2)
+		brandSub:SetText("ALT MANAGER")
+	end
 
-	-- Nav buttons
-	local navY = -68
+	-- Nav buttons (Settings pinned to the bottom of the sidebar)
+	local navY = isBlizz and -10 or -68
 	for _, item in ipairs(NAV_ITEMS) do
 		local btn = CreateFrame("Button", nil, sidebar)
-		btn:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 10, navY)
-		btn:SetPoint("TOPRIGHT", sidebar, "TOPRIGHT", -10, navY)
+		if item.id == "settings" then
+			local sep = sidebar:CreateTexture(nil, "BORDER")
+			sep:SetTexture("Interface\\Buttons\\WHITE8x8")
+			sep:SetVertexColor(Theme.BORDER_SUBTLE[1], Theme.BORDER_SUBTLE[2], Theme.BORDER_SUBTLE[3], Theme.BORDER_SUBTLE[4])
+			sep:SetPoint("BOTTOMLEFT", sidebar, "BOTTOMLEFT", 12, 52)
+			sep:SetPoint("BOTTOMRIGHT", sidebar, "BOTTOMRIGHT", -12, 52)
+			sep:SetHeight(1)
+
+			btn:SetPoint("BOTTOMLEFT", sidebar, "BOTTOMLEFT", 10, 10)
+			btn:SetPoint("BOTTOMRIGHT", sidebar, "BOTTOMRIGHT", -10, 10)
+		else
+			btn:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 10, navY)
+			btn:SetPoint("TOPRIGHT", sidebar, "TOPRIGHT", -10, navY)
+			navY = navY - 38
+		end
 		btn:SetHeight(34)
 
 		btn.bg = NS:ApplySolidBG(btn, { 0, 0, 0, 0 })
@@ -198,29 +274,17 @@ function NS:CreateShell()
 		end)
 
 		navButtons[item.id] = btn
-		navY = navY - 38
 	end
-
-	-- Sidebar Footer Controls
-	local rescanBtn = NS:CreatePillButton(sidebar, "Rescan Character", SIDEBAR_W - 24, 28, function()
-		NS:ScanAll()
-		NS:Print("Current character rescanned.")
-	end)
-	rescanBtn:SetPoint("BOTTOMLEFT", sidebar, "BOTTOMLEFT", 12, 46)
-
-	local ttBtn = NS:CreatePillButton(sidebar, "Tooltips: ON", SIDEBAR_W - 24, 26, function(self)
-		AltTabDB.settings.showTooltips = not AltTabDB.settings.showTooltips
-		self.label:SetText(AltTabDB.settings.showTooltips and "Tooltips: ON" or "Tooltips: OFF")
-		self:SetActive(AltTabDB.settings.showTooltips)
-	end)
-	ttBtn:SetPoint("BOTTOMLEFT", sidebar, "BOTTOMLEFT", 12, 12)
-	ttBtn:SetActive(AltTabDB and AltTabDB.settings and AltTabDB.settings.showTooltips)
-	ttBtn.label:SetText((AltTabDB and AltTabDB.settings and AltTabDB.settings.showTooltips) and "Tooltips: ON" or "Tooltips: OFF")
 
 	-- Top Header Band
 	local header = CreateFrame("Frame", nil, f)
-	header:SetPoint("TOPLEFT", sidebar, "TOPRIGHT", 0, 0)
-	header:SetPoint("TOPRIGHT", f, "TOPRIGHT", -1, -1)
+	if isBlizz then
+		header:SetPoint("TOPLEFT", f, "TOPLEFT", SIDEBAR_W + 6, -24)
+		header:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -24)
+	else
+		header:SetPoint("TOPLEFT", sidebar, "TOPRIGHT", 0, 0)
+		header:SetPoint("TOPRIGHT", f, "TOPRIGHT", -1, -1)
+	end
 	header:SetHeight(HEADER_H)
 	NS:ApplySolidBG(header, Theme.BG_HEADER)
 
@@ -237,37 +301,44 @@ function NS:CreateShell()
 	f.headerDesc = NS:CreateText(header, 11, Theme.TEXT_DIM, "LEFT")
 	f.headerDesc:SetPoint("TOPLEFT", f.headerTitle, "BOTTOMLEFT", 0, -3)
 
-	-- Close Button
-	local closeBtn = CreateFrame("Button", nil, header)
-	closeBtn:SetSize(28, 28)
-	closeBtn:SetPoint("RIGHT", header, "RIGHT", -12, 0)
-	closeBtn.bg = NS:ApplySolidBG(closeBtn, Theme.BG_CARD)
-	closeBtn.border = NS:ApplyBorder(closeBtn, Theme.BORDER)
-	closeBtn.label = NS:CreateText(closeBtn, 13, Theme.TEXT_MUTED, "CENTER")
-	closeBtn.label:SetPoint("CENTER", 0, 1)
-	closeBtn.label:SetText("x")
-	closeBtn:SetScript("OnEnter", function(self)
-		self.bg:SetVertexColor(Theme.DANGER[1], Theme.DANGER[2], Theme.DANGER[3], 0.35)
-		self.border:SetColor(Theme.DANGER)
-		self.label:SetTextColor(1, 1, 1, 1)
-	end)
-	closeBtn:SetScript("OnLeave", function(self)
-		self.bg:SetVertexColor(Theme.BG_CARD[1], Theme.BG_CARD[2], Theme.BG_CARD[3], Theme.BG_CARD[4])
-		self.border:SetColor(Theme.BORDER)
-		self.label:SetTextColor(Theme.TEXT_MUTED[1], Theme.TEXT_MUTED[2], Theme.TEXT_MUTED[3], 1)
-	end)
-	closeBtn:SetScript("OnClick", function() f:Hide() end)
+	-- Close Button (Modern mode only; Blizzard mode uses ButtonFrameTemplate's native red X)
+	local closeBtn
+	if not isBlizz then
+		closeBtn = CreateFrame("Button", nil, header)
+		closeBtn:SetSize(28, 28)
+		closeBtn:SetPoint("RIGHT", header, "RIGHT", -12, 0)
+		closeBtn.bg = NS:ApplySolidBG(closeBtn, Theme.BG_CARD)
+		closeBtn.border = NS:ApplyBorder(closeBtn, Theme.BORDER)
+		closeBtn.label = NS:CreateText(closeBtn, 13, Theme.TEXT_MUTED, "CENTER")
+		closeBtn.label:SetPoint("CENTER", 0, 1)
+		closeBtn.label:SetText("x")
+		closeBtn:SetScript("OnEnter", function(self)
+			self.bg:SetVertexColor(Theme.DANGER[1], Theme.DANGER[2], Theme.DANGER[3], 0.35)
+			self.border:SetColor(Theme.DANGER)
+			self.label:SetTextColor(1, 1, 1, 1)
+		end)
+		closeBtn:SetScript("OnLeave", function(self)
+			self.bg:SetVertexColor(Theme.BG_CARD[1], Theme.BG_CARD[2], Theme.BG_CARD[3], Theme.BG_CARD[4])
+			self.border:SetColor(Theme.BORDER)
+			self.label:SetTextColor(Theme.TEXT_MUTED[1], Theme.TEXT_MUTED[2], Theme.TEXT_MUTED[3], 1)
+		end)
+		closeBtn:SetScript("OnClick", function() f:Hide() end)
+	end
 
 	-- Global Inline Search Input
 	local searchWrap = CreateFrame("Frame", nil, header)
 	searchWrap:SetSize(220, 28)
-	searchWrap:SetPoint("RIGHT", closeBtn, "LEFT", -10, 0)
+	if closeBtn then
+		searchWrap:SetPoint("RIGHT", closeBtn, "LEFT", -10, 0)
+	else
+		searchWrap:SetPoint("RIGHT", header, "RIGHT", -12, 0)
+	end
 	NS:ApplySolidBG(searchWrap, Theme.BG_INPUT)
 	searchWrap.border = NS:ApplyBorder(searchWrap, Theme.BORDER)
 
 	local searchBox = CreateFrame("EditBox", nil, searchWrap)
 	searchBox:SetPoint("TOPLEFT", searchWrap, "TOPLEFT", 10, -2)
-	searchBox:SetPoint("BOTTOMRIGHT", searchWrap, "BOTTOMRIGHT", -10, 2)
+	searchBox:SetPoint("BOTTOMRIGHT", searchWrap, "BOTTOMRIGHT", -26, 2)
 	searchBox:SetFont(Theme.FONT, 11, "")
 	searchBox:SetTextColor(Theme.TEXT_PRIMARY[1], Theme.TEXT_PRIMARY[2], Theme.TEXT_PRIMARY[3], 1)
 	searchBox:SetAutoFocus(false)
@@ -276,9 +347,31 @@ function NS:CreateShell()
 	placeholder:SetPoint("LEFT", searchWrap, "LEFT", 10, 0)
 	placeholder:SetText("Search items across alts...")
 
+	local clearBtn = CreateFrame("Button", nil, searchWrap)
+	clearBtn:SetSize(20, 20)
+	clearBtn:SetPoint("RIGHT", searchWrap, "RIGHT", -4, 0)
+	clearBtn.label = NS:CreateText(clearBtn, 12, Theme.TEXT_DIM, "CENTER")
+	clearBtn.label:SetPoint("CENTER", 0, 1)
+	clearBtn.label:SetText("x")
+	clearBtn:SetScript("OnEnter", function(self)
+		self.label:SetTextColor(Theme.TEXT_PRIMARY[1], Theme.TEXT_PRIMARY[2], Theme.TEXT_PRIMARY[3], 1)
+	end)
+	clearBtn:SetScript("OnLeave", function(self)
+		self.label:SetTextColor(Theme.TEXT_DIM[1], Theme.TEXT_DIM[2], Theme.TEXT_DIM[3], 1)
+	end)
+	clearBtn:SetScript("OnClick", function()
+		searchBox:SetText("")
+		searchBox:ClearFocus()
+		if activePageID == "search" and NS.Pages.search and NS.Pages.search.Refresh then
+			NS.Pages.search:Refresh("")
+		end
+	end)
+	clearBtn:Hide()
+
 	searchBox:SetScript("OnTextChanged", function(self)
 		local txt = self:GetText() or ""
 		placeholder:SetShown(txt == "")
+		clearBtn:SetShown(txt ~= "")
 	end)
 	searchBox:SetScript("OnEditFocusGained", function()
 		searchWrap.border:SetColor(Theme.BORDER_FOCUS)
@@ -297,7 +390,7 @@ function NS:CreateShell()
 	-- Footer Totals Bar
 	local footer = CreateFrame("Frame", nil, f)
 	footer:SetPoint("BOTTOMLEFT", sidebar, "BOTTOMRIGHT", 0, 0)
-	footer:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -1, 1)
+	footer:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", isBlizz and -6 or -1, isBlizz and 6 or 1)
 	footer:SetHeight(FOOTER_H)
 	NS:ApplySolidBG(footer, Theme.BG_HEADER)
 
@@ -330,12 +423,13 @@ function NS:CreateShell()
 			AltTabDB.settings.windowWidth = math.floor(f:GetWidth())
 			AltTabDB.settings.windowHeight = math.floor(f:GetHeight())
 		end
+		SaveWindowPosition(f)
 	end)
 
 	-- Content Viewport
 	local viewport = CreateFrame("Frame", nil, f)
-	viewport:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 14, -12)
-	viewport:SetPoint("BOTTOMRIGHT", footer, "TOPRIGHT", -14, 12)
+	viewport:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 10, -8)
+	viewport:SetPoint("BOTTOMRIGHT", footer, "TOPRIGHT", -10, 8)
 	viewport:SetScript("OnSizeChanged", function()
 		if not f:IsShown() then return end
 		local pageDef = NS.Pages[activePageID]
@@ -355,6 +449,7 @@ function NS:ToggleUI()
 	if mainFrame:IsShown() then
 		mainFrame:Hide()
 	else
+		NS:ScanCharacterInfo()
 		mainFrame:Show()
 		NS:SelectPage(activePageID)
 	end
@@ -371,23 +466,75 @@ NS:On("DATA_UPDATED", function()
 	end
 end)
 
+function NS:SyncTooltipButton()
+	if mainFrame and mainFrame.ttBtn and AltTabDB and AltTabDB.settings then
+		local on = AltTabDB.settings.showTooltips ~= false
+		mainFrame.ttBtn.label:SetText(on and "Tooltips: ON" or "Tooltips: OFF")
+		mainFrame.ttBtn:SetActive(on)
+	end
+end
+
+function NS:ResetWindowLayout()
+	if AltTabDB and AltTabDB.settings then
+		AltTabDB.settings.windowWidth = 1040
+		AltTabDB.settings.windowHeight = 660
+		AltTabDB.settings.windowPos = nil
+	end
+	if mainFrame then
+		mainFrame:SetSize(1040, 660)
+		mainFrame:ClearAllPoints()
+		mainFrame:SetPoint("CENTER")
+	end
+end
+
+function NS:UpdateMinimapVisibility()
+	if not minimapButton then return end
+	local show = not (AltTabDB and AltTabDB.settings and AltTabDB.settings.showMinimap == false)
+	minimapButton:SetShown(show)
+end
+
 -- Minimap Launcher Button
 local function CreateMinimapButton()
+	local isBlizz = NS:IsBlizzardTheme()
 	local btn = CreateFrame("Button", "AltTabMinimapButton", Minimap)
-	btn:SetSize(30, 30)
+	btn:SetSize(isBlizz and 32 or 30, isBlizz and 32 or 30)
 	btn:SetFrameStrata("MEDIUM")
 	btn:SetFrameLevel(8)
 	btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	btn:RegisterForDrag("RightButton")
 
-	NS:ApplySolidBG(btn, Theme.BG_MAIN)
-	NS:ApplyBorder(btn, Theme.ACCENT, 1)
+	if isBlizz then
+		local bg = btn:CreateTexture(nil, "BACKGROUND")
+		bg:SetSize(22, 22)
+		bg:SetPoint("CENTER")
+		bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
 
-	local icon = btn:CreateTexture(nil, "ARTWORK")
-	icon:SetPoint("TOPLEFT", 2, -2)
-	icon:SetPoint("BOTTOMRIGHT", -2, 2)
-	icon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
-	icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		local icon = btn:CreateTexture(nil, "ARTWORK")
+		icon:SetSize(20, 20)
+		icon:SetPoint("CENTER")
+		icon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
+		if SetPortraitToTexture then
+			SetPortraitToTexture(icon, "Interface\\Icons\\INV_Misc_Book_09")
+		else
+			icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		end
+
+		local border = btn:CreateTexture(nil, "OVERLAY")
+		border:SetSize(54, 54)
+		border:SetPoint("TOPLEFT")
+		border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+
+		btn:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+	else
+		NS:ApplySolidBG(btn, Theme.BG_MAIN)
+		NS:ApplyBorder(btn, Theme.ACCENT, 1)
+
+		local icon = btn:CreateTexture(nil, "ARTWORK")
+		icon:SetPoint("TOPLEFT", 2, -2)
+		icon:SetPoint("BOTTOMRIGHT", -2, 2)
+		icon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
+		icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	end
 
 	local function UpdatePos()
 		local angle = math.rad((AltTabDB and AltTabDB.settings and AltTabDB.settings.minimapAngle) or 215)
@@ -416,14 +563,16 @@ local function CreateMinimapButton()
 	end)
 	btn:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-		GameTooltip:AddLine("|cff00d99bAltTab|r", 1, 1, 1)
+		GameTooltip:AddLine(string.format("|cff%sAltTab|r", Theme.ACCENT_HEX), 1, 1, 1)
 		GameTooltip:AddLine("Left-click: Toggle window", 0.8, 0.85, 0.9)
 		GameTooltip:AddLine("Right-drag: Move button", 0.6, 0.65, 0.72)
 		GameTooltip:Show()
 	end)
 	btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
+	minimapButton = btn
 	UpdatePos()
+	NS:UpdateMinimapVisibility()
 end
 
 NS:On("DB_READY", function()

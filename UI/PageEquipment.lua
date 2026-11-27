@@ -25,8 +25,8 @@ local SLOTS = {
 	{ id = 19, name = "Tabard",    icon = "Tabard" },
 }
 
-local LABEL_W = 104
-local COL_W   = 48
+local LABEL_W = 96
+local COL_W   = 68
 local ROW_H   = 38
 
 function Page:Create(parent)
@@ -41,7 +41,7 @@ function Page:Create(parent)
 	local headerBar = CreateFrame("Frame", nil, card)
 	headerBar:SetPoint("TOPLEFT", card, "TOPLEFT", 1, -1)
 	headerBar:SetPoint("TOPRIGHT", card, "TOPRIGHT", -1, -1)
-	headerBar:SetHeight(48)
+	headerBar:SetHeight(54)
 	NS:ApplySolidBG(headerBar, Theme.BG_HEADER)
 
 	local hDiv = headerBar:CreateTexture(nil, "BORDER")
@@ -80,18 +80,29 @@ function Page:Refresh()
 		local h = f.charHeaders[cIdx]
 		if not h then
 			h = CreateFrame("Button", nil, f.headerBar)
-			h:SetSize(COL_W, 44)
-			h.name = NS:CreateText(h, 10, Theme.TEXT_PRIMARY, "CENTER")
-			h.name:SetPoint("TOP", 0, -6)
-			h.name:SetWidth(COL_W - 2)
+			h:SetSize(COL_W, 50)
+			h.line1 = NS:CreateText(h, 10, Theme.TEXT_PRIMARY, "CENTER")
+			h.line1:SetPoint("TOP", 0, -4)
+			h.line1:SetWidth(COL_W - 4)
+			h.line2 = NS:CreateText(h, 9, Theme.TEXT_PRIMARY, "CENTER")
+			h.line2:SetPoint("TOP", h.line1, "BOTTOM", 0, -1)
+			h.line2:SetWidth(COL_W - 4)
 			h.ilvl = NS:CreateText(h, 10, Theme.GOLD, "CENTER")
-			h.ilvl:SetPoint("BOTTOM", 0, 6)
+			h.ilvl:SetPoint("BOTTOM", 0, 4)
 			f.charHeaders[cIdx] = h
 		end
 		h:ClearAllPoints()
 		h:SetPoint("TOPLEFT", f.headerBar, "TOPLEFT", LABEL_W + (cIdx - 1) * COL_W, -2)
-		local short = (char.name:match("^(%S+)") or char.name):sub(1, 7)
-		h.name:SetText(NS:ColorizeClass(short, char.classFile))
+		local first, rest = (char.name or "?"):match("^(%S+)%s+(.+)$")
+		if rest then
+			h.line1:SetText(NS:ColorizeClass(first, char.classFile))
+			h.line2:SetText(NS:ColorizeClass(rest, char.classFile))
+			h.line2:Show()
+		else
+			h.line1:SetText(NS:ColorizeClass(char.name or "?", char.classFile))
+			h.line2:SetText("")
+			h.line2:Hide()
+		end
 		h.ilvl:SetText((char.avgItemLevel and char.avgItemLevel > 0) and string.format("%.0f", char.avgItemLevel) or "--")
 		h:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")

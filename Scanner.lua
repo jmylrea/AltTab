@@ -1,7 +1,8 @@
 local _, NS = ...
 
-local MAIN_BANK_BAG = -1
-local MAIN_BANK_SLOTS = NUM_BANKGENERIC_SLOTS or 28
+local KEYRING_BAG    = (Enum and Enum.BagIndex and Enum.BagIndex.Keyring) or -1
+local BANK_TAB_FIRST = (Enum and Enum.BagIndex and Enum.BagIndex.CharacterBankTab_1) or 6
+local BANK_TAB_LAST  = (Enum and Enum.BagIndex and Enum.BagIndex.CharacterBankTab_9) or 14
 local EQUIP_SLOTS = 19
 
 local bankOpen = false
@@ -27,6 +28,9 @@ local function EnsureChar()
 			quests = {},
 			lockouts = {},
 			spells = {},
+			knownRecipes = {},
+			skills = {},
+			currencies = {},
 		}
 		AltTabDB.characters[guid] = char
 	end
@@ -34,6 +38,9 @@ local function EnsureChar()
 	char.guid = guid
 	char.name = name
 	char.realm = NS:GetNormalizedRealm()
+	local rulesetKey, rulesetName = NS:GetCurrentRuleset()
+	char.ruleset = rulesetKey
+	char.rulesetName = rulesetName
 	return char
 end
 
@@ -125,14 +132,16 @@ function NS:ScanEquipment(forceClearEmpty)
 end
 
 local function ScanSingleContainer(bagID)
-	local numSlots = (bagID == MAIN_BANK_BAG) and MAIN_BANK_SLOTS or (C_Container.GetContainerNumSlots(bagID) or 0)
+	local numSlots = C_Container.GetContainerNumSlots(bagID) or 0
 	local freeSlots = C_Container.GetContainerNumFreeSlots(bagID) or 0
 	if numSlots == 0 then return nil end
 
 	local bagLink, bagIcon
 	if bagID == 0 then
 		bagIcon = "Interface\\Buttons\\Button-Backpack-Up"
-	elseif bagID == MAIN_BANK_BAG then
+	elseif bagID == KEYRING_BAG then
+		bagIcon = "Interface\\Icons\\INV_Misc_Key_14"
+	elseif bagID == BANK_TAB_FIRST then
 		bagIcon = "Interface\\Icons\\INV_Misc_EngGizmos_17"
 	else
 		local invID = C_Container.ContainerIDToInventoryID(bagID)
@@ -182,6 +191,7 @@ function NS:ScanBags()
 	char.bags = bags
 	char.bagSlots = totalSlots
 	char.bagFree = totalFree
+	char.keyring = ScanSingleContainer(KEYRING_BAG)
 end
 
 function NS:ScanBank()
@@ -192,14 +202,7 @@ function NS:ScanBank()
 	local bank = {}
 	local totalSlots, totalFree = 0, 0
 
-	local mainData = ScanSingleContainer(MAIN_BANK_BAG)
-	if mainData then
-		bank[MAIN_BANK_BAG] = mainData
-		totalSlots = totalSlots + mainData.size
-		totalFree = totalFree + mainData.free
-	end
-
-	for bagID = 6, 12 do
+	for bagID = BANK_TAB_FIRST, BANK_TAB_LAST do
 		local data = ScanSingleContainer(bagID)
 		if data then
 			bank[bagID] = data
@@ -214,55 +217,161 @@ function NS:ScanBank()
 	char.bankFree = totalFree
 end
 
-function NS:ScanProfessions()
-	local char = EnsureChar()
-	if not char then return end
+local function ClassifySecondaryProf(name)
+	if type(name) ~= "string" then return nil end
+	local lower = name:lower()
+	if lower:find("cook") then return "cooking" end
+	if lower:find("first") then return "firstAid" end
+	if lower:find("fish") then return "fishing" end
+	return nil
+end
 
-	local profs = {}
-	if type(GetProfessions) == "function" then
-		local p1, p2, arch, fish, cook, firstAid = GetProfessions()
-		local map = {
-			{ key = "prof1", idx = p1 },
-			{ key = "prof2", idx = p2 },
-			{ key = "cooking", idx = cook },
-			{ key = "firstAid", idx = firstAid },
-			{ key = "fishing", idx = fish },
-		}
-		for _, entry in ipairs(map) do
-			if entry.idx then
-				local name, icon, rank, maxRank = GetProfessionInfo(entry.idx)
-				if name then
-					profs[entry.key] = { name = name, icon = icon, rank = rank or 0, maxRank = maxRank or 0 }
+local function CollectAllSkillLines()
+	local result = {}
+	if C_SkillInfo and C_SkillInfo.GetNumSkillLines and C_SkillInfo.GetSkillLineInfo then
+		local num = C_SkillInfo.GetNumSkillLines() or 0
+		local currentHeader = "General"
+		for i = 1, num do
+			local info = C_SkillInfo.GetSkillLineInfo(i)
+			if info and info.name and info.name ~= "" then
+				if info.isHeader then
+					currentHeader = info.name
+				else
+					table.insert(result, {
+						name = info.name,
+						header = currentHeader,
+						rank = info.rank or 0,
+						maxRank = info.maxRank or 0,
+						modifier = info.modifier or 0,
+						skillID = info.skillID,
+					})
 				end
 			end
 		end
-	elseif type(GetNumSkillLines) == "function" then
+	elseif type(GetNumSkillLines) == "function" and type(GetSkillLineInfo) == "function" then
 		local num = GetNumSkillLines() or 0
-		local inProf, inSec = false, false
-		local pCount = 0
+		local currentHeader = "General"
 		for i = 1, num do
-			local name, isHeader, _, rank, _, _, maxRank = GetSkillLineInfo(i)
-			if isHeader then
-				inProf = (name == TRADE_SKILLS or name == "Professions")
-				inSec = (name == SECONDARY_SKILLS or name == "Secondary Skills")
-			elseif name and (inProf or inSec) then
-				if inProf and pCount < 2 then
-					pCount = pCount + 1
-					profs["prof" .. pCount] = { name = name, rank = rank or 0, maxRank = maxRank or 0 }
-				elseif inSec then
-					local lower = name:lower()
-					if lower:find("cook") then
-						profs.cooking = { name = name, rank = rank or 0, maxRank = maxRank or 0 }
-					elseif lower:find("first") then
-						profs.firstAid = { name = name, rank = rank or 0, maxRank = maxRank or 0 }
-					elseif lower:find("fish") then
-						profs.fishing = { name = name, rank = rank or 0, maxRank = maxRank or 0 }
-					end
+			local name, isHeader, _, rank, _, modifier, maxRank = GetSkillLineInfo(i)
+			if name and name ~= "" then
+				if isHeader then
+					currentHeader = name
+				else
+					table.insert(result, {
+						name = name,
+						header = currentHeader,
+						rank = rank or 0,
+						maxRank = maxRank or 0,
+						modifier = modifier or 0,
+					})
 				end
 			end
 		end
 	end
+	return result
+end
+
+function NS:ScanProfessions()
+	local char = EnsureChar()
+	if not char then return end
+
+	local prev = char.professions or {}
+	local profs = {}
+
+	if type(GetProfessions) == "function" then
+		local p1, p2, s3, s4, s5, s6 = GetProfessions()
+		if p1 then
+			local name, icon, rank, maxRank = GetProfessionInfo(p1)
+			if name then profs.prof1 = { name = name, icon = icon, rank = rank or 0, maxRank = maxRank or 0 } end
+		end
+		if p2 then
+			local name, icon, rank, maxRank = GetProfessionInfo(p2)
+			if name then profs.prof2 = { name = name, icon = icon, rank = rank or 0, maxRank = maxRank or 0 } end
+		end
+		for _, idx in ipairs({ s3, s4, s5, s6 }) do
+			if idx then
+				local name, icon, rank, maxRank = GetProfessionInfo(idx)
+				local key = ClassifySecondaryProf(name)
+				if key then
+					profs[key] = { name = name, icon = icon, rank = rank or 0, maxRank = maxRank or 0 }
+				end
+			end
+		end
+	end
+
+	-- Also check C_SkillInfo / Classic skill lines (WoW Forever omits First Aid from GetProfessions())
+	local allSkills = CollectAllSkillLines()
+	local pCount = (profs.prof1 and 1 or 0) + (profs.prof2 and 1 or 0)
+	for _, sk in ipairs(allSkills) do
+		local secKey = ClassifySecondaryProf(sk.name)
+		if secKey and not profs[secKey] then
+			profs[secKey] = { name = sk.name, rank = sk.rank, maxRank = sk.maxRank }
+		elseif (sk.header == TRADE_SKILLS or sk.header == "Professions") and pCount < 2 then
+			local already = (profs.prof1 and profs.prof1.name == sk.name) or (profs.prof2 and profs.prof2.name == sk.name)
+			if not already then
+				pCount = pCount + 1
+				local slotKey = profs.prof1 and "prof2" or "prof1"
+				profs[slotKey] = { name = sk.name, rank = sk.rank, maxRank = sk.maxRank }
+			end
+		end
+	end
+
+	-- Preserve First Aid if it was captured via C_TradeSkillUI when opening the First Aid window
+	if not profs.firstAid and prev.firstAid then
+		profs.firstAid = prev.firstAid
+	end
+
 	char.professions = profs
+end
+
+function NS:ScanSkills()
+	local char = EnsureChar()
+	if not char then return end
+
+	local skills = CollectAllSkillLines()
+	if #skills > 0 then
+		char.skills = skills
+	end
+end
+
+function NS:ScanCurrencies(forceClear)
+	local char = EnsureChar()
+	if not char then return end
+	if not C_CurrencyInfo or not C_CurrencyInfo.GetCurrencyListSize or not C_CurrencyInfo.GetCurrencyListInfo then return end
+
+	local currencies = {}
+	local foundAny = false
+	local num = C_CurrencyInfo.GetCurrencyListSize() or 0
+	local currentHeader = "Miscellaneous"
+
+	for i = 1, num do
+		local info = C_CurrencyInfo.GetCurrencyListInfo(i)
+		if info and info.name and info.name ~= "" then
+			if info.isHeader then
+				currentHeader = info.name
+			else
+				local cid = info.currencyID
+				if not cid and C_CurrencyInfo.GetCurrencyListLink then
+					local link = C_CurrencyInfo.GetCurrencyListLink(i)
+					if link then cid = tonumber(link:match("currency:(%d+)")) end
+				end
+				local key = cid or info.name
+				currencies[key] = {
+					id = cid,
+					name = info.name,
+					header = currentHeader,
+					count = info.quantity or 0,
+					max = info.maxQuantity or 0,
+					icon = info.iconFileID,
+				}
+				foundAny = true
+			end
+		end
+	end
+
+	if foundAny or forceClear then
+		char.currencies = currencies
+	end
 end
 
 function NS:ScanReputations()
@@ -406,10 +515,25 @@ function NS:ScanLockouts()
 	char.lockouts = lockouts
 end
 
+local function NormalizeRecipeName(name)
+	if type(name) ~= "string" then return nil end
+	local clean = name:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+	clean = clean:gsub("^%s+", ""):gsub("%s+$", ""):lower()
+	if clean == "" then return nil end
+	return clean
+end
+
 function NS:ScanProfessionCooldowns()
 	local char = EnsureChar()
 	if not char then return end
 	char.cooldowns = char.cooldowns or {}
+	char.knownRecipes = char.knownRecipes or {}
+
+	-- Never overwrite our own data when viewing someone else's linked/guild profession
+	if C_TradeSkillUI then
+		if C_TradeSkillUI.IsTradeSkillLinked and C_TradeSkillUI.IsTradeSkillLinked() then return end
+		if C_TradeSkillUI.IsTradeSkillGuild and C_TradeSkillUI.IsTradeSkillGuild() then return end
+	end
 
 	local now = time()
 
@@ -417,11 +541,26 @@ function NS:ScanProfessionCooldowns()
 	if C_TradeSkillUI and C_TradeSkillUI.IsTradeSkillReady and C_TradeSkillUI.IsTradeSkillReady() and C_TradeSkillUI.GetAllRecipeIDs and C_TradeSkillUI.GetRecipeCooldown then
 		local baseInfo = C_TradeSkillUI.GetBaseProfessionInfo and C_TradeSkillUI.GetBaseProfessionInfo()
 		local profName = (baseInfo and baseInfo.professionName) or "Profession"
+		local profKey = profName:lower()
+		-- Also capture secondary profession rank (e.g. First Aid) directly from the open trade skill window
+		local secKey = ClassifySecondaryProf(profName)
+		if secKey and baseInfo and baseInfo.maxSkillLevel and baseInfo.maxSkillLevel > 0 then
+			char.professions = char.professions or {}
+			char.professions[secKey] = {
+				name = profName,
+				rank = baseInfo.skillLevel or 0,
+				maxRank = baseInfo.maxSkillLevel or 0,
+			}
+		end
 		local recipeIDs = C_TradeSkillUI.GetAllRecipeIDs()
-		if recipeIDs then
+		if recipeIDs and #recipeIDs > 0 then
+			local known = char.knownRecipes[profKey] or {}
 			for _, recipeID in ipairs(recipeIDs) do
 				local info = C_TradeSkillUI.GetRecipeInfo and C_TradeSkillUI.GetRecipeInfo(recipeID)
 				if info and info.learned and info.name then
+					local norm = NormalizeRecipeName(info.name)
+					if norm then known[norm] = true end
+
 					local cooldown = C_TradeSkillUI.GetRecipeCooldown(recipeID)
 					if cooldown and cooldown > 60 then
 						char.cooldowns[info.name] = {
@@ -436,25 +575,34 @@ function NS:ScanProfessionCooldowns()
 					end
 				end
 			end
+			char.knownRecipes[profKey] = known
 		end
 	-- Classic fallback
 	elseif type(GetNumTradeSkills) == "function" and type(GetTradeSkillCooldown) == "function" then
 		local profName = (type(GetTradeSkillLine) == "function" and GetTradeSkillLine()) or "Profession"
+		local profKey = profName:lower()
 		local num = GetNumTradeSkills() or 0
-		for i = 1, num do
-			local name, skillType = GetTradeSkillInfo(i)
-			if name and skillType ~= "header" then
-				local cooldown = GetTradeSkillCooldown(i)
-				if cooldown and cooldown > 60 then
-					char.cooldowns[name] = {
-						name = name,
-						profession = profName,
-						expiresAt = now + math.floor(cooldown),
-					}
-				elseif char.cooldowns[name] and (not cooldown or cooldown <= 0) then
-					char.cooldowns[name].expiresAt = now
+		if num > 0 then
+			local known = char.knownRecipes[profKey] or {}
+			for i = 1, num do
+				local name, skillType = GetTradeSkillInfo(i)
+				if name and skillType ~= "header" and skillType ~= "subheader" then
+					local norm = NormalizeRecipeName(name)
+					if norm then known[norm] = true end
+
+					local cooldown = GetTradeSkillCooldown(i)
+					if cooldown and cooldown > 60 then
+						char.cooldowns[name] = {
+							name = name,
+							profession = profName,
+							expiresAt = now + math.floor(cooldown),
+						}
+					elseif char.cooldowns[name] and (not cooldown or cooldown <= 0) then
+						char.cooldowns[name].expiresAt = now
+					end
 				end
 			end
+			char.knownRecipes[profKey] = known
 		end
 	end
 end
@@ -753,11 +901,12 @@ local PROFESSION_COOLDOWN_ITEMS = {
 
 function NS:ScanItemCooldowns()
 	local char = EnsureChar()
-	if not char then return end
+	if not char then return false end
 	char.cooldowns = char.cooldowns or {}
 
 	local now = time()
 	local uptime = GetTime()
+	local changed = false
 
 	for bagID = 0, 5 do
 		local numSlots = C_Container.GetContainerNumSlots(bagID) or 0
@@ -768,21 +917,32 @@ function NS:ScanItemCooldowns()
 				local startTime, duration, enable = C_Container.GetContainerItemCooldown(bagID, slot)
 				local remaining = 0
 				if enable == 1 and startTime and startTime > 0 and duration and duration > 60 then
+					-- Handle WoW's 32-bit millisecond GetTime() wraparound when a multi-day cooldown spans a PC reboot
+					if startTime > uptime then
+						startTime = startTime - 4294967.296
+					end
 					remaining = (startTime + duration) - uptime
 				end
+				local prev = char.cooldowns[meta.name]
 				if remaining > 0 then
+					local newExp = now + math.floor(remaining)
+					if not prev or math.abs((prev.expiresAt or 0) - newExp) > 5 then
+						changed = true
+					end
 					char.cooldowns[meta.name] = {
 						name = meta.name,
 						profession = meta.profession,
 						itemID = info.itemID,
-						expiresAt = now + math.floor(remaining),
+						expiresAt = newExp,
 					}
-				elseif char.cooldowns[meta.name] then
-					char.cooldowns[meta.name].expiresAt = now
+				elseif prev and (prev.expiresAt or 0) > now then
+					prev.expiresAt = now
+					changed = true
 				end
 			end
 		end
 	end
+	return changed
 end
 
 function NS:ScanAll()
@@ -790,6 +950,8 @@ function NS:ScanAll()
 	NS:ScanEquipment(false)
 	NS:ScanBags()
 	NS:ScanProfessions()
+	NS:ScanSkills()
+	NS:ScanCurrencies(false)
 	NS:ScanReputations()
 	NS:ScanQuests()
 	NS:ScanLockouts()
@@ -799,12 +961,30 @@ function NS:ScanAll()
 	NS:Fire("DATA_UPDATED")
 end
 
--- Event hooks
+-- Lightweight per-subsystem debouncer so bursts of WoW events collapse into a single scan
+local pendingScans = {}
+local function ScheduleScan(key, delay, fn)
+	if pendingScans[key] then return end
+	pendingScans[key] = true
+	C_Timer.After(delay, function()
+		pendingScans[key] = nil
+		fn()
+	end)
+end
+
+-- Event hooks (100% event-driven, zero polling)
 NS:RegisterEvent("PLAYER_ENTERING_WORLD", function()
-	C_Timer.After(1, function() NS:ScanAll() end)
+	C_Timer.After(1, function()
+		NS:ScanAll()
+		if type(RequestRaidInfo) == "function" then
+			RequestRaidInfo()
+		end
+	end)
 	C_Timer.After(5, function()
 		NS:ScanEquipment(false)
 		NS:ScanBags()
+		NS:ScanTalents()
+		NS:ScanLegacyTalents()
 		NS:Fire("DATA_UPDATED")
 	end)
 end)
@@ -818,48 +998,38 @@ NS:RegisterEvent("PLAYER_LOGOUT", function()
 	end
 end)
 
-NS:RegisterEvent("PLAYER_UPDATE_RESTING", function()
-	NS:ScanCharacterInfo()
-	NS:Fire("DATA_UPDATED")
-end)
+local function ScheduleCharInfo()
+	ScheduleScan("charInfo", 0.2, function()
+		NS:ScanCharacterInfo()
+		NS:Fire("DATA_UPDATED")
+	end)
+end
 
-NS:RegisterEvent("UPDATE_EXHAUSTION", function()
-	NS:ScanCharacterInfo()
-	NS:Fire("DATA_UPDATED")
-end)
-
-NS:RegisterEvent("PLAYER_MONEY", function()
-	NS:ScanCharacterInfo()
-	NS:Fire("DATA_UPDATED")
-end)
-
-NS:RegisterEvent("PLAYER_XP_UPDATE", function()
-	NS:ScanCharacterInfo()
-	NS:Fire("DATA_UPDATED")
-end)
+NS:RegisterEvent("PLAYER_UPDATE_RESTING", ScheduleCharInfo)
+NS:RegisterEvent("UPDATE_EXHAUSTION", ScheduleCharInfo)
+NS:RegisterEvent("PLAYER_MONEY", ScheduleCharInfo)
+NS:RegisterEvent("PLAYER_XP_UPDATE", ScheduleCharInfo)
+NS:RegisterEvent("ZONE_CHANGED_NEW_AREA", ScheduleCharInfo)
+NS:RegisterEvent("PLAYER_GUILD_UPDATE", ScheduleCharInfo)
 
 NS:RegisterEvent("PLAYER_LEVEL_UP", function()
-	C_Timer.After(0.5, function()
+	ScheduleScan("levelUp", 0.5, function()
 		NS:ScanCharacterInfo()
+		NS:ScanTalents()
+		NS:ScanLegacyTalents()
 		NS:Fire("DATA_UPDATED")
 	end)
 end)
 
-NS:RegisterEvent("ZONE_CHANGED_NEW_AREA", function()
-	NS:ScanCharacterInfo()
-end)
-
 NS:RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function()
-	NS:ScanEquipment(true)
-	NS:Fire("DATA_UPDATED")
+	ScheduleScan("equipment", 0.2, function()
+		NS:ScanEquipment(true)
+		NS:Fire("DATA_UPDATED")
+	end)
 end)
 
-local bagScanPending = false
 NS:RegisterEvent("BAG_UPDATE_DELAYED", function()
-	if bagScanPending then return end
-	bagScanPending = true
-	C_Timer.After(0.25, function()
-		bagScanPending = false
+	ScheduleScan("bags", 0.25, function()
 		NS:ScanBags()
 		NS:ScanItemCooldowns()
 		if bankOpen then NS:ScanBank() end
@@ -868,8 +1038,11 @@ NS:RegisterEvent("BAG_UPDATE_DELAYED", function()
 end)
 
 NS:RegisterEvent("BAG_UPDATE_COOLDOWN", function()
-	NS:ScanItemCooldowns()
-	NS:Fire("DATA_UPDATED")
+	ScheduleScan("itemCD", 0.5, function()
+		if NS:ScanItemCooldowns() then
+			NS:Fire("DATA_UPDATED")
+		end
+	end)
 end)
 
 NS:RegisterEvent("BANKFRAME_OPENED", function()
@@ -883,36 +1056,63 @@ NS:RegisterEvent("BANKFRAME_CLOSED", function()
 end)
 
 NS:RegisterEvent("PLAYERBANKSLOTS_CHANGED", function()
-	if bankOpen then
-		NS:ScanBank()
-		NS:Fire("DATA_UPDATED")
-	end
+	if not bankOpen then return end
+	ScheduleScan("bank", 0.25, function()
+		if bankOpen then
+			NS:ScanBank()
+			NS:Fire("DATA_UPDATED")
+		end
+	end)
 end)
 
 NS:RegisterEvent("MAIL_SHOW", function()
-	C_Timer.After(0.3, function()
+	ScheduleScan("mail", 0.3, function()
 		NS:ScanMail()
 		NS:Fire("DATA_UPDATED")
 	end)
 end)
 
 NS:RegisterEvent("MAIL_INBOX_UPDATE", function()
-	NS:ScanMail()
-	NS:Fire("DATA_UPDATED")
+	ScheduleScan("mail", 0.25, function()
+		NS:ScanMail()
+		NS:Fire("DATA_UPDATED")
+	end)
+end)
+
+NS:RegisterEvent("SKILL_LINES_CHANGED", function()
+	ScheduleScan("professions", 0.35, function()
+		NS:ScanProfessions()
+		NS:ScanSkills()
+		NS:Fire("DATA_UPDATED")
+	end)
+end)
+
+NS:RegisterEvent("CURRENCY_DISPLAY_UPDATE", function()
+	ScheduleScan("currencies", 0.3, function()
+		NS:ScanCurrencies(true)
+		NS:Fire("DATA_UPDATED")
+	end)
 end)
 
 NS:RegisterEvent("UPDATE_FACTION", function()
-	NS:ScanReputations()
-	NS:Fire("DATA_UPDATED")
+	ScheduleScan("reputations", 0.35, function()
+		NS:ScanReputations()
+		NS:Fire("DATA_UPDATED")
+	end)
 end)
 
 NS:RegisterEvent("QUEST_LOG_UPDATE", function()
-	NS:ScanQuests()
+	ScheduleScan("quests", 0.5, function()
+		NS:ScanQuests()
+		NS:Fire("DATA_UPDATED")
+	end)
 end)
 
 NS:RegisterEvent("UPDATE_INSTANCE_INFO", function()
-	NS:ScanLockouts()
-	NS:Fire("DATA_UPDATED")
+	ScheduleScan("lockouts", 0.25, function()
+		NS:ScanLockouts()
+		NS:Fire("DATA_UPDATED")
+	end)
 end)
 
 NS:RegisterEvent("TIME_PLAYED_MSG", function(_, totalPlayed)
@@ -923,30 +1123,23 @@ NS:RegisterEvent("TIME_PLAYED_MSG", function(_, totalPlayed)
 	end
 end)
 
-NS:RegisterEvent("CHARACTER_POINTS_CHANGED", function()
-	NS:ScanTalents()
-	NS:Fire("DATA_UPDATED")
-end)
+local function ScheduleTalentScan()
+	ScheduleScan("talents", 0.3, function()
+		NS:ScanTalents()
+		NS:ScanLegacyTalents()
+		NS:Fire("DATA_UPDATED")
+	end)
+end
 
-NS:RegisterEvent("PLAYER_TALENT_UPDATE", function()
-	NS:ScanTalents()
-	NS:ScanLegacyTalents()
-	NS:Fire("DATA_UPDATED")
-end)
-
-NS:RegisterEvent("TRAIT_CONFIG_UPDATED", function()
-	NS:ScanTalents()
-	NS:ScanLegacyTalents()
-	NS:Fire("DATA_UPDATED")
-end)
-
-NS:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED", function()
-	NS:ScanTalents()
-	NS:Fire("DATA_UPDATED")
-end)
+NS:RegisterEvent("CHARACTER_POINTS_CHANGED", ScheduleTalentScan)
+NS:RegisterEvent("PLAYER_TALENT_UPDATE", ScheduleTalentScan)
+NS:RegisterEvent("TRAIT_CONFIG_UPDATED", ScheduleTalentScan)
+NS:RegisterEvent("TRAIT_TREE_CURRENCY_INFO_UPDATED", ScheduleTalentScan)
+NS:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED", ScheduleTalentScan)
 
 local function OnTradeSkillScan()
-	C_Timer.After(0.3, function()
+	ScheduleScan("tradeskill", 0.3, function()
+		NS:ScanProfessions()
 		NS:ScanProfessionCooldowns()
 		NS:Fire("DATA_UPDATED")
 	end)
@@ -955,3 +1148,23 @@ end
 NS:RegisterEvent("TRADE_SKILL_SHOW", OnTradeSkillScan)
 NS:RegisterEvent("TRADE_SKILL_LIST_UPDATE", OnTradeSkillScan)
 NS:RegisterEvent("TRADE_SKILL_ITEM_CRAFTED_RESULT", OnTradeSkillScan)
+
+NS:RegisterEvent("NEW_RECIPE_LEARNED", function(_, recipeID)
+	local char = EnsureChar()
+	if not char or not recipeID then return end
+	local rName
+	if C_TradeSkillUI and C_TradeSkillUI.GetRecipeInfo then
+		local info = C_TradeSkillUI.GetRecipeInfo(recipeID)
+		if info and info.name then rName = info.name end
+	end
+	if not rName and C_Spell and C_Spell.GetSpellName then
+		rName = C_Spell.GetSpellName(recipeID)
+	end
+	local norm = NormalizeRecipeName(rName)
+	if norm then
+		char.knownRecipes = char.knownRecipes or {}
+		char.knownRecipes._any = char.knownRecipes._any or {}
+		char.knownRecipes._any[norm] = true
+	end
+	OnTradeSkillScan()
+end)
