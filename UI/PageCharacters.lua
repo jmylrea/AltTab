@@ -114,14 +114,7 @@ local function CreateItemSlotButton(parent)
 	btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	btn:SetScript("OnClick", function(self, mouseBtn)
 		if mouseBtn ~= "LeftButton" then return end
-		local link = self.itemLink or (self.itemID and select(2, C_Item.GetItemInfo(self.itemID)))
-		if not link then return end
-		if IsControlKeyDown() then
-			DressUpItemLink(link)
-		elseif IsShiftKeyDown() then
-			local chat = ChatEdit_GetLastActiveWindow()
-			if chat and chat:IsShown() then chat:Insert(link) end
-		end
+		NS:HandleItemClick(self.itemLink, self.itemID)
 	end)
 
 	return btn
@@ -278,7 +271,7 @@ end
 
 local function GetListRow(f, idx)
 	if not f.rowPool[idx] then
-		local r = CreateFrame("Frame", nil, f.scrollWrap.content)
+		local r = CreateFrame("Button", nil, f.scrollWrap.content)
 		r:SetHeight(26)
 		r.bg = NS:ApplySolidBG(r, Theme.BG_ROW_ALT)
 		r.left = NS:CreateText(r, 11, Theme.TEXT_PRIMARY, "LEFT")
@@ -287,7 +280,11 @@ local function GetListRow(f, idx)
 		r.right:SetPoint("RIGHT", -10, 0)
 		f.rowPool[idx] = r
 	end
-	return f.rowPool[idx]
+	local row = f.rowPool[idx]
+	row:SetScript("OnEnter", nil)
+	row:SetScript("OnLeave", nil)
+	row:SetScript("OnClick", nil)
+	return row
 end
 
 local function GetTreeCard(f, idx)
@@ -403,6 +400,7 @@ function Page:Refresh(arg)
 		local btn = f.charButtons[i]
 		if not btn then
 			btn = NS:CreatePillButton(f.charStrip, "", 96, 36)
+			btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 			btn.line1 = NS:CreateText(btn, 11, Theme.TEXT_PRIMARY, "CENTER")
 			btn.line1:SetPoint("TOP", btn, "TOP", 0, -5)
 			btn.line2 = NS:CreateText(btn, 10, Theme.TEXT_PRIMARY, "CENTER")
@@ -431,9 +429,13 @@ function Page:Refresh(arg)
 
 		btn:SetWidth(pillW)
 		btn:SetActive(c.guid == selectedGUID)
-		btn:SetScript("OnClick", function()
-			selectedGUID = c.guid
-			Page:Refresh()
+		btn:SetScript("OnClick", function(_, mouseBtn)
+			if mouseBtn == "RightButton" then
+				NS:PromptDeleteCharacter(c)
+			else
+				selectedGUID = c.guid
+				Page:Refresh()
+			end
 		end)
 		btn:Show()
 
@@ -925,6 +927,30 @@ function Page:Refresh(arg)
 				local attStr = (m.attachments and #m.attachments > 0) and ("  |cff00d99b[" .. #m.attachments .. " items]|r") or ""
 				r.left:SetText(string.format("%s |cff666d7afrom %s|r%s%s", m.subject, m.sender, moneyStr, attStr))
 				r.right:SetText("Expires: " .. NS:FormatDuration((m.expiresAt or 0) - time()))
+				local firstAtt = m.attachments and m.attachments[1]
+				if firstAtt then
+					r:SetScript("OnEnter", function(self)
+						GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+						if #m.attachments == 1 and (firstAtt.link or firstAtt.id) then
+							if firstAtt.link then
+								GameTooltip:SetHyperlink(firstAtt.link)
+							else
+								GameTooltip:SetHyperlink("item:" .. firstAtt.id .. ":0:0:0:0:0:0:0")
+							end
+						else
+							GameTooltip:AddLine(m.subject or "Mail Attachments", 1, 0.82, 0)
+							for _, att in ipairs(m.attachments) do
+								local label = att.link or att.name or ("Item #" .. tostring(att.id))
+								GameTooltip:AddDoubleLine(label, "x" .. tostring(att.count or 1), 1, 1, 1, 0.8, 0.85, 0.9)
+							end
+						end
+						GameTooltip:Show()
+					end)
+					r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+					r:SetScript("OnClick", function()
+						NS:HandleItemClick(firstAtt.link, firstAtt.id)
+					end)
+				end
 				r:Show()
 				y = y + 27
 			end

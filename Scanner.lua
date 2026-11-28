@@ -972,6 +972,30 @@ local function ScheduleScan(key, delay, fn)
 	end)
 end
 
+-- Silent /played sync once per login session (suppresses ChatFrame1 spam for our automatic request)
+local playedRequestedThisSession = false
+local restoreChatPlayedEvent = false
+
+local function RestorePlayedChatMsg()
+	if restoreChatPlayedEvent then
+		restoreChatPlayedEvent = false
+		if ChatFrame1 and ChatFrame1.RegisterEvent then
+			ChatFrame1:RegisterEvent("TIME_PLAYED_MSG")
+		end
+	end
+end
+
+local function RequestTimePlayedSilent()
+	if playedRequestedThisSession or type(RequestTimePlayed) ~= "function" then return end
+	playedRequestedThisSession = true
+	if ChatFrame1 and ChatFrame1.IsEventRegistered and ChatFrame1:IsEventRegistered("TIME_PLAYED_MSG") then
+		restoreChatPlayedEvent = true
+		ChatFrame1:UnregisterEvent("TIME_PLAYED_MSG")
+		C_Timer.After(4, RestorePlayedChatMsg)
+	end
+	RequestTimePlayed()
+end
+
 -- Event hooks (100% event-driven, zero polling)
 NS:RegisterEvent("PLAYER_ENTERING_WORLD", function()
 	C_Timer.After(1, function()
@@ -980,6 +1004,7 @@ NS:RegisterEvent("PLAYER_ENTERING_WORLD", function()
 			RequestRaidInfo()
 		end
 	end)
+	C_Timer.After(3, RequestTimePlayedSilent)
 	C_Timer.After(5, function()
 		NS:ScanEquipment(false)
 		NS:ScanBags()
@@ -1116,6 +1141,7 @@ NS:RegisterEvent("UPDATE_INSTANCE_INFO", function()
 end)
 
 NS:RegisterEvent("TIME_PLAYED_MSG", function(_, totalPlayed)
+	RestorePlayedChatMsg()
 	local char = EnsureChar()
 	if char and totalPlayed then
 		char.played = totalPlayed

@@ -1,0 +1,8 @@
+<Bindings>
+	<Binding name="ALTTAB_TOGGLE" category="ADDONS">
+		if AltTab and AltTab.ToggleUI then AltTab:ToggleUI() end
+	</Binding>
+	<Binding name="ALTTAB_SEARCH" category="ADDONS">
+		if AltTab and AltTab.OpenToSearch then AltTab:OpenToSearch("") end
+	</Binding>
+</Bindings>

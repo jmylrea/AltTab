@@ -189,13 +189,9 @@ function Page:Refresh(queryArg)
 			GameTooltip:Hide()
 		end)
 		row:SetScript("OnClick", function()
-			if res.link then
-				if IsControlKeyDown() then
-					DressUpItemLink(res.link)
-				elseif IsShiftKeyDown() then
-					local chat = ChatEdit_GetLastActiveWindow()
-					if chat and chat:IsShown() then chat:Insert(res.link) end
-				end
+			if not NS:HandleItemClick(res.link, res.id) then
+				local targetTab = (res.location == "Mail") and "mails" or "containers"
+				NS:InspectCharacter(res.char.guid, targetTab)
 			end
 		end)
 

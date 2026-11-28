@@ -901,6 +901,9 @@ function Page:Refresh()
 			end
 			GameTooltip:AddLine(" ")
 			GameTooltip:AddLine("Left-click to inspect character", 0.0, 0.85, 0.61)
+			if char.guid ~= NS:GetCurrentGUID() then
+				GameTooltip:AddLine("Right-click to remove character", 0.65, 0.70, 0.78)
+			end
 			GameTooltip:Show()
 		end)
 		row:SetScript("OnLeave", function(self)
@@ -910,6 +913,8 @@ function Page:Refresh()
 		row:SetScript("OnClick", function(_, mouseBtn)
 			if mouseBtn == "LeftButton" then
 				NS:InspectCharacter(char.guid, "containers")
+			elseif mouseBtn == "RightButton" then
+				NS:PromptDeleteCharacter(char)
 			end
 		end)
 

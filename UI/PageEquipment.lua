@@ -165,14 +165,7 @@ function Page:Refresh()
 				btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 				btn:SetScript("OnClick", function(self, mouseBtn)
 					if mouseBtn ~= "LeftButton" then return end
-					local link = self.itemLink or (self.itemID and select(2, C_Item.GetItemInfo(self.itemID)))
-					if not link then return end
-					if IsControlKeyDown() then
-						DressUpItemLink(link)
-					elseif IsShiftKeyDown() then
-						local chat = ChatEdit_GetLastActiveWindow()
-						if chat and chat:IsShown() then chat:Insert(link) end
-					end
+					NS:HandleItemClick(self.itemLink, self.itemID)
 				end)
 				row.cells[cIdx] = btn
 			end

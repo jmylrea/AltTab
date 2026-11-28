@@ -1,10 +1,15 @@
 local addonName, NS = ...
 _G[addonName] = NS
 
-NS.Version = "0.1.0"
+NS.Version = "0.2.0"
 NS.Name = addonName
 NS.Pages = {}
 NS.Callbacks = {}
+
+-- Native WoW Keybindings menu labels (used by Bindings.xml)
+BINDING_HEADER_ALTTAB = "AltTab"
+BINDING_NAME_ALTTAB_TOGGLE = "Toggle AltTab Window"
+BINDING_NAME_ALTTAB_SEARCH = "Open AltTab Item Search"
 
 -- Event dispatcher
 local eventFrame = CreateFrame("Frame")
@@ -230,6 +235,55 @@ function NS:DeleteCharacter(guid)
 		AltTabDB.characters[guid] = nil
 		NS:Fire("DATA_UPDATED")
 		return true
+	end
+	return false
+end
+
+StaticPopupDialogs["ALTTAB_CONFIRM_DELETE_CHAR"] = {
+	text = "Remove %s from AltTab's saved character data?",
+	button1 = DELETE or "Delete",
+	button2 = CANCEL or "Cancel",
+	OnAccept = function(self, guid)
+		local targetGUID = guid or self.data
+		if targetGUID and NS:DeleteCharacter(targetGUID) then
+			NS:Print("Removed character from saved data.")
+		end
+	end,
+	timeout = 0,
+	whileDead = true,
+	hideOnEscape = true,
+	preferredIndex = 3,
+}
+
+function NS:PromptDeleteCharacter(char)
+	if not char or not char.guid then return end
+	if char.guid == NS:GetCurrentGUID() then
+		NS:Print("You cannot remove the character you are currently logged into.")
+		return
+	end
+	local colored = NS:ColorizeClass(char.name or "this character", char.classFile)
+	StaticPopup_Show("ALTTAB_CONFIRM_DELETE_CHAR", colored, nil, char.guid)
+end
+
+function NS:HandleItemClick(link, itemID)
+	local resolved = link or (itemID and select(2, C_Item.GetItemInfo(itemID)))
+	if not resolved then return false end
+	if IsModifiedClick("CHATLINK") then
+		if ChatEdit_InsertLink and ChatEdit_InsertLink(resolved) then
+			return true
+		end
+		local chat = ChatEdit_GetLastActiveWindow and ChatEdit_GetLastActiveWindow()
+		if chat and chat:IsShown() then
+			chat:Insert(resolved)
+			return true
+		end
+	end
+	if IsModifiedClick("DRESSUP") and DressUpItemLink then
+		DressUpItemLink(resolved)
+		return true
+	end
+	if HandleModifiedItemClick and IsModifiedClick() then
+		return HandleModifiedItemClick(resolved)
 	end
 	return false
 end

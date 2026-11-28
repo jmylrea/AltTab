@@ -17,6 +17,7 @@ if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
 
 $includeFiles = @(
     "AltTab.toc",
+    "Bindings.xml",
     "LICENSE",
     "README.md",
     "Core.lua",
