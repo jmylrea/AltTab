@@ -5,6 +5,7 @@
 ## Author: jmylrea
 ## Version: 0.1.0
 ## SavedVariables: AltTabDB
+## X-Curse-Project-ID: 1832291
 
 Core.lua
 Theme.lua

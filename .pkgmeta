@@ -1,6 +1,7 @@
 package-as: AltTab
 
 ignore:
+  - .github
   - Media
   - Releases
   - package.ps1
