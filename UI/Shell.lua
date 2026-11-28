@@ -35,6 +35,15 @@ local function UpdateFooter()
 	mainFrame.footerChars:SetText(string.format("|cff%s%d|r Characters", Theme.ACCENT_HEX, #chars))
 	mainFrame.footerGold:SetText("Total Gold: " .. NS:FormatMoney(totalGold))
 	mainFrame.footerPlayed:SetText("Total Played: |cffffffff" .. NS:FormatDuration(totalPlayed) .. "|r")
+
+	if mainFrame.scopeBtn then
+		local curID, curLabel = NS:GetActiveScope()
+		local defID = NS:GetDefaultScope()
+		mainFrame.scopeBtn.label:SetText(curLabel)
+		local textW = math.ceil(mainFrame.scopeBtn.label:GetStringWidth() or 90)
+		mainFrame.scopeBtn:SetWidth(math.max(106, textW + 22))
+		mainFrame.scopeBtn:SetActive(curID ~= defID)
+	end
 end
 
 function NS:SelectPage(pageID, arg)
@@ -163,7 +172,7 @@ function NS:CreateShell()
 	f:SetMovable(true)
 	f:SetResizable(true)
 	if f.SetResizeBounds then
-		f:SetResizeBounds(860, 520, 1400, 920)
+		f:SetResizeBounds(880, 520, 1400, 920)
 	end
 	f:EnableMouse(true)
 	f:RegisterForDrag("LeftButton")
@@ -327,7 +336,7 @@ function NS:CreateShell()
 
 	-- Global Inline Search Input
 	local searchWrap = CreateFrame("Frame", nil, header)
-	searchWrap:SetSize(220, 28)
+	searchWrap:SetSize(205, 28)
 	if closeBtn then
 		searchWrap:SetPoint("RIGHT", closeBtn, "LEFT", -10, 0)
 	else
@@ -335,6 +344,37 @@ function NS:CreateShell()
 	end
 	NS:ApplySolidBG(searchWrap, Theme.BG_INPUT)
 	searchWrap.border = NS:ApplyBorder(searchWrap, Theme.BORDER)
+
+	-- Faction / Ruleset Scope Switcher Pill
+	local scopeBtn = NS:CreatePillButton(header, "", 116, 28)
+	scopeBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	scopeBtn:SetPoint("RIGHT", searchWrap, "LEFT", -8, 0)
+	scopeBtn:SetScript("OnClick", function(_, mouseBtn)
+		if mouseBtn == "RightButton" then
+			NS:SetActiveScope(nil)
+		else
+			NS:CycleActiveScope()
+		end
+	end)
+	scopeBtn:HookScript("OnEnter", function(self)
+		local scopes = NS:GetAvailableScopes()
+		local curID = NS:GetActiveScope()
+		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+		GameTooltip:AddLine("Faction & Ruleset Filter", 1, 0.82, 0)
+		GameTooltip:AddLine(" ")
+		for _, s in ipairs(scopes) do
+			local prefix = (s.id == curID) and "|cff00d99b> |r" or "   "
+			GameTooltip:AddDoubleLine(prefix .. s.label, string.format("|cff99a5b8%d|r", s.count or 0))
+		end
+		if #scopes > 1 then
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine("Left-click: Switch faction / ruleset", 0.75, 0.80, 0.86)
+			GameTooltip:AddLine("Right-click: Reset to active character", 0.60, 0.65, 0.72)
+		end
+		GameTooltip:Show()
+	end)
+	scopeBtn:HookScript("OnLeave", function() GameTooltip:Hide() end)
+	f.scopeBtn = scopeBtn
 
 	local searchBox = CreateFrame("EditBox", nil, searchWrap)
 	searchBox:SetPoint("TOPLEFT", searchWrap, "TOPLEFT", 10, -2)

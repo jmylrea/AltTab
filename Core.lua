@@ -1,7 +1,7 @@
 local addonName, NS = ...
 _G[addonName] = NS
 
-NS.Version = "0.2.0"
+NS.Version = "0.3.0"
 NS.Name = addonName
 NS.Pages = {}
 NS.Callbacks = {}
@@ -124,6 +124,127 @@ function NS:IsSameFactionAndRuleset(char)
 	return true
 end
 
+-- Session-scoped UI filter (nil = active character's faction & ruleset; "ALL" = every saved character)
+local activeScopeID = nil
+
+local function GetCharScopeInfo(char)
+	local faction = (char and char.faction) or UnitFactionGroup("player") or "Alliance"
+	local serverID = GetServerIDFromGUID(char and char.guid) or GetServerIDFromGUID(UnitGUID("player")) or NS:GetNormalizedRealm()
+	local curRulesetKey, curRulesetLabel = NS:GetCurrentRuleset()
+	local curServerID = GetServerIDFromGUID(UnitGUID("player")) or NS:GetNormalizedRealm()
+
+	local rKey = char and char.ruleset
+	local rLabel = char and char.rulesetName
+	if not rKey then
+		if tostring(serverID) == tostring(curServerID) then
+			rKey = curRulesetKey
+			rLabel = curRulesetLabel
+		else
+			rKey = tostring(serverID)
+			rLabel = "Realm " .. tostring(serverID)
+		end
+	end
+	local scopeID = faction .. "|" .. tostring(rKey)
+	local fHex = (faction == "Alliance") and "4a90f2" or ((faction == "Horde") and "e54747" or "d9e0eb")
+	local label = string.format("|cff%s%s|r · %s", fHex, faction, rLabel or "Normal")
+	return scopeID, label, faction, (rLabel or "Normal")
+end
+
+function NS:GetDefaultScope()
+	local curFaction = UnitFactionGroup("player") or "Alliance"
+	local curRulesetKey, curRulesetLabel = NS:GetCurrentRuleset()
+	local scopeID = curFaction .. "|" .. tostring(curRulesetKey)
+	local fHex = (curFaction == "Alliance") and "4a90f2" or ((curFaction == "Horde") and "e54747" or "d9e0eb")
+	local label = string.format("|cff%s%s|r · %s", fHex, curFaction, curRulesetLabel or "Normal")
+	return scopeID, label
+end
+
+function NS:GetActiveScope()
+	if activeScopeID == "ALL" then
+		return "ALL", "|cffffffffAll Characters|r"
+	end
+	if activeScopeID then
+		for _, s in ipairs(NS:GetAvailableScopes()) do
+			if s.id == activeScopeID then
+				return s.id, s.label
+			end
+		end
+	end
+	return NS:GetDefaultScope()
+end
+
+function NS:SetActiveScope(scopeID)
+	local defID = NS:GetDefaultScope()
+	if not scopeID or scopeID == defID then
+		activeScopeID = nil
+	else
+		activeScopeID = scopeID
+	end
+	NS:Fire("DATA_UPDATED")
+end
+
+function NS:GetAvailableScopes()
+	local map = {}
+	local list = {}
+	local defID, defLabel = NS:GetDefaultScope()
+
+	local function AddScope(id, label)
+		if not map[id] then
+			local entry = { id = id, label = label, count = 0 }
+			map[id] = entry
+			table.insert(list, entry)
+		end
+		return map[id]
+	end
+
+	AddScope(defID, defLabel)
+
+	local totalCount = 0
+	if AltTabDB and AltTabDB.characters then
+		for _, char in pairs(AltTabDB.characters) do
+			if char.name and char.name ~= "Unknown" then
+				local sID, sLabel = GetCharScopeInfo(char)
+				local entry = AddScope(sID, sLabel)
+				entry.count = entry.count + 1
+				totalCount = totalCount + 1
+			end
+		end
+	end
+
+	table.sort(list, function(a, b)
+		if (a.id == defID) ~= (b.id == defID) then return a.id == defID end
+		return a.id < b.id
+	end)
+
+	if #list > 1 then
+		table.insert(list, { id = "ALL", label = "|cffffffffAll Characters|r", count = totalCount })
+	end
+
+	return list
+end
+
+function NS:CycleActiveScope()
+	local scopes = NS:GetAvailableScopes()
+	if #scopes <= 1 then return end
+	local curID = NS:GetActiveScope()
+	local nextIdx = 1
+	for i, s in ipairs(scopes) do
+		if s.id == curID then
+			nextIdx = (i % #scopes) + 1
+			break
+		end
+	end
+	NS:SetActiveScope(scopes[nextIdx].id)
+end
+
+function NS:MatchesActiveScope(char)
+	if not char then return false end
+	local curScope = NS:GetActiveScope()
+	if curScope == "ALL" then return true end
+	local charScope = GetCharScopeInfo(char)
+	return charScope == curScope
+end
+
 -- Formatting helpers
 function NS:FormatMoney(copper)
 	copper = math.floor(copper or 0)
@@ -198,7 +319,7 @@ function NS:GetSortedCharacters(sortKey, ascending, includeAll)
 	local list = {}
 	if not AltTabDB or not AltTabDB.characters then return list end
 	for guid, data in pairs(AltTabDB.characters) do
-		if data.name and data.name ~= "Unknown" and (includeAll or NS:IsSameFactionAndRuleset(data)) then
+		if data.name and data.name ~= "Unknown" and (includeAll or NS:MatchesActiveScope(data)) then
 			table.insert(list, data)
 		end
 	end

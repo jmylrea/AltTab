@@ -87,6 +87,227 @@ local function FormatSkillProgress(rank, maxRank, modifier)
 	return string.format("%s%d|r|cff666d7a/%d|r%s", col, rank, maxRank, modStr)
 end
 
+local PROF_TIER_NAMES = {
+	[75]  = "Apprentice (75)",
+	[150] = "Journeyman (150)",
+	[225] = "Expert (225)",
+	[300] = "Artisan (300)",
+}
+
+local function FindItemWhereOnChar(char, itemID)
+	if not char or not itemID then return nil end
+	if char.keyring and char.keyring.slots then
+		for _, it in pairs(char.keyring.slots) do
+			if it.id == itemID then return "Keyring" end
+		end
+	end
+	if char.bags then
+		for _, bag in pairs(char.bags) do
+			if bag.slots then
+				for _, it in pairs(bag.slots) do
+					if it.id == itemID then return "Bags" end
+				end
+			end
+		end
+	end
+	if char.bank then
+		for _, bag in pairs(char.bank) do
+			if bag.slots then
+				for _, it in pairs(bag.slots) do
+					if it.id == itemID then return "Bank" end
+				end
+			end
+		end
+	end
+	if char.equipment then
+		for _, it in pairs(char.equipment) do
+			if it.id == itemID then return "Equipped" end
+		end
+	end
+	return nil
+end
+
+local function BuildProfMilestoneRow(prof, slotLabel)
+	if not prof or not prof.name then
+		return {
+			icon = "Interface\\Icons\\INV_Misc_Book_09",
+			name = slotLabel,
+			sub  = "No primary profession learned yet",
+			done = false,
+			status = "|cff666d7aNot Chosen|r",
+		}
+	end
+	local rank = prof.rank or 0
+	local maxRank = prof.maxRank or 75
+	local tierLabel = PROF_TIER_NAMES[maxRank] or (tostring(maxRank) .. " cap")
+	local isArtisan = (maxRank >= 300)
+	local needsTrainer = (not isArtisan) and ((maxRank - rank) <= 15)
+	local status
+	if isArtisan then
+		status = string.format("|cff00d99bArtisan Unlocked (%d/300)|r", rank)
+	elseif needsTrainer then
+		status = string.format("|cffffd740Train Next Tier! (%d/%d)|r", rank, maxRank)
+	else
+		status = string.format("|cffffb347%s (%d/%d)|r", tierLabel, rank, maxRank)
+	end
+	return {
+		icon = prof.icon or "Interface\\Icons\\INV_Misc_Book_09",
+		name = prof.name,
+		sub  = "Unlock Artisan (300 max skill cap)",
+		done = isArtisan,
+		status = status,
+	}
+end
+
+local function EvaluateMilestones(char)
+	local mQuests = (char.milestones and char.milestones.quests) or {}
+	local mSpells = (char.milestones and char.milestones.spells) or {}
+	local scanned = char.milestones and char.milestones.scannedAt ~= nil
+	local lvl = char.level or 1
+
+	-- 1. Riding & Mounts
+	local ridingRank = 0
+	local hasRacialRiding = false
+	if char.skills then
+		for _, sk in ipairs(char.skills) do
+			local lower = (sk.name or ""):lower()
+			if lower == "riding" then
+				ridingRank = math.max(ridingRank, sk.rank or 0)
+			elseif lower:find("riding") or lower:find("piloting") or lower:find("horsemanship") then
+				if (sk.rank or 0) > 0 then hasRacialRiding = true end
+			end
+		end
+	end
+	local has60 = (ridingRank >= 75) or hasRacialRiding or mSpells[33388] or mSpells[5784] or mSpells[13819] or mSpells[33391] or mSpells[23161] or mSpells[23214]
+	local has100 = (ridingRank >= 150) or mSpells[33391] or mSpells[23161] or mSpells[23214]
+
+	local ridingRows = {
+		{
+			icon = "Interface\\Icons\\Spell_Nature_Swiftness",
+			name = "Apprentice Riding (60% Ground)",
+			sub  = "Unlocks standard ground mounts at Level 40",
+			done = has60 and true or false,
+			status = has60 and "|cff00d99bTrained|r"
+				or ((lvl >= 40) and "|cffffd740Available (Lvl 40+)|r" or string.format("|cff666d7aRequires Lvl 40 (Lvl %d)|r", lvl)),
+		},
+		{
+			icon = "Interface\\Icons\\Ability_Mount_RidingHorse",
+			name = "Journeyman Riding (100% Epic Ground)",
+			sub  = "Unlocks epic 100% speed ground mounts at Level 60",
+			done = has100 and true or false,
+			status = has100 and "|cff00d99bTrained|r"
+				or ((lvl >= 60) and "|cffffd740Available (Lvl 60)|r" or string.format("|cff666d7aRequires Lvl 60 (Lvl %d)|r", lvl)),
+		},
+	}
+
+	-- 2. Inventory & Profession Tier Unlocks
+	local equippedBags = 0
+	for bagID = 1, 4 do
+		if char.bags and char.bags[bagID] and (char.bags[bagID].size or 0) > 0 then
+			equippedBags = equippedBags + 1
+		end
+	end
+	local reagentSize = (char.bags and char.bags[5] and char.bags[5].size) or 0
+	local hasReagentBag = reagentSize > 0
+
+	local unlockedBankBags = 0
+	if char.bankVisited and char.bank then
+		for bagID = 7, 12 do
+			if char.bank[bagID] and (char.bank[bagID].size or 0) > 0 then
+				unlockedBankBags = unlockedBankBags + 1
+			end
+		end
+	end
+
+	local unlockRows = {
+		{
+			icon = "Interface\\Icons\\INV_Misc_Bag_08",
+			name = "Character Bag Slots",
+			sub  = "Equip bags in all 4 inventory bag slots",
+			done = (equippedBags >= 4),
+			status = (equippedBags >= 4) and "|cff00d99b4 / 4 Equipped|r" or string.format("|cffffb347%d / 4 Equipped|r", equippedBags),
+		},
+		{
+			icon = "Interface\\Icons\\INV_Misc_Bag_HerbPouch",
+			name = "Reagent Bag Slot",
+			sub  = "Equip a reagent bag in the dedicated reagent slot",
+			done = hasReagentBag,
+			status = hasReagentBag and string.format("|cff00d99bEquipped (%d slots)|r", reagentSize) or "|cff666d7aEmpty|r",
+		},
+		{
+			icon = "Interface\\Icons\\INV_Misc_EngGizmos_17",
+			name = "Bank Bag Slots",
+			sub  = "Purchase and equip all 6 extra bank bag slots",
+			done = char.bankVisited and (unlockedBankBags >= 6) or false,
+			status = (not char.bankVisited) and "|cff666d7aVisit banker to scan|r"
+				or ((unlockedBankBags >= 6) and "|cff00d99b6 / 6 Unlocked|r" or string.format("|cffffb347%d / 6 Unlocked|r", unlockedBankBags)),
+		},
+		BuildProfMilestoneRow(char.professions and char.professions.prof1, "Primary Profession 1"),
+		BuildProfMilestoneRow(char.professions and char.professions.prof2, "Primary Profession 2"),
+	}
+
+	-- 3. Raid Attunements (confirmed on WoW Forever)
+	local onyAmuletLoc = FindItemWhereOnChar(char, 16309)
+	local onyDone = (onyAmuletLoc ~= nil) or mQuests[6502] or mQuests[6602]
+	local onyProgress = nil
+	if not onyDone then
+		if char.faction == "Horde" then
+			local step = (mQuests[6566] and 3) or (mQuests[4941] and 2) or (mQuests[4903] and 1) or 0
+			if step > 0 then onyProgress = string.format("|cffffb347In Progress (%d/4)|r", step) end
+		else
+			local step = (mQuests[6403] and 2) or (mQuests[4182] and 1) or 0
+			if step > 0 then onyProgress = string.format("|cffffb347In Progress (%d/3)|r", step) end
+		end
+	end
+
+	local raidRows = {
+		{
+			icon = "Interface\\Icons\\INV_Jewelry_Talisman_11",
+			name = "Onyxia's Lair",
+			sub  = "Drakefire Amulet (" .. ((char.faction == "Horde") and "Rexxar Chain" or "Marshal Windsor Chain") .. ")",
+			done = onyDone and true or false,
+			status = onyDone and (onyAmuletLoc and ("|cff00d99bAttuned (" .. onyAmuletLoc .. ")|r") or "|cff00d99bAttuned|r")
+				or onyProgress
+				or (scanned and "|cff8892a4Not Attuned|r" or "|cff666d7aLog in to scan|r"),
+		},
+	}
+
+	-- 4. Dungeon Keys & Access Items
+	local keyDefs = {
+		{ id = 7146,  q = {},             icon = "Interface\\Icons\\INV_Misc_Key_01",     name = "The Scarlet Key",     sub = "Scarlet Monastery (Armory & Cathedral) & Stratholme Live" },
+		{ id = 11000, q = { 3802 },       icon = "Interface\\Icons\\INV_Misc_Key_08",     name = "Shadowforge Key",     sub = "Blackrock Depths (Gates & Shadowforge Lock)" },
+		{ id = 17191, q = { 7046 },       icon = "Interface\\Icons\\INV_Staff_16",        name = "Scepter of Celebras", sub = "Maraudon (Inner Falls Portal)" },
+		{ id = 18249, q = {},             icon = "Interface\\Icons\\INV_Misc_Key_10",     name = "Crescent Key",        sub = "Dire Maul (West & North Wings)" },
+		{ id = 12382, q = {},             icon = "Interface\\Icons\\INV_Misc_Key_13",     name = "Key to the City",     sub = "Stratholme (Service Entrance)" },
+		{ id = 13704, q = { 5505, 5511 }, icon = "Interface\\Icons\\INV_Misc_Key_11",     name = "Skeleton Key",        sub = "Scholomance (Main Entrance)" },
+		{ id = 12344, q = { 4743 },       icon = "Interface\\Icons\\INV_Jewelry_Ring_01", name = "Seal of Ascension",   sub = "Upper Blackrock Spire (Door Seal)" },
+	}
+	local keyRows = {}
+	for _, kd in ipairs(keyDefs) do
+		local loc = FindItemWhereOnChar(char, kd.id)
+		local qDone = false
+		for _, qID in ipairs(kd.q) do
+			if mQuests[qID] then qDone = true; break end
+		end
+		local done = (loc ~= nil) or qDone
+		table.insert(keyRows, {
+			icon = kd.icon,
+			name = kd.name,
+			sub  = kd.sub,
+			done = done,
+			status = loc and ("|cff00d99bCollected (" .. loc .. ")|r")
+				or (qDone and "|cff00d99bQuest Completed|r" or "|cff666d7aMissing|r"),
+		})
+	end
+
+	return {
+		{ title = "Riding & Mounts",                rows = ridingRows },
+		{ title = "Inventory & Profession Unlocks", rows = unlockRows },
+		{ title = "Raid Attunements",               rows = raidRows },
+		{ title = "Dungeon Keys & Access",          rows = keyRows },
+	}
+end
+
 local function CreateItemSlotButton(parent)
 	local btn = CreateFrame("Button", nil, parent)
 	btn:SetSize(34, 34)
@@ -175,12 +396,13 @@ function Page:Create(parent)
 
 	f.subButtons = {}
 	local subTabs = {
-		{ id = "containers", label = "Bags & Bank",    w = 96 },
-		{ id = "skills",     label = "Weapons",        w = 78 },
-		{ id = "talents",    label = "Talents",        w = 74 },
-		{ id = "legacy",     label = "Legacy Talents", w = 106 },
-		{ id = "quests",     label = "Quest Log",      w = 82 },
-		{ id = "mails",      label = "Mailbox",        w = 72 },
+		{ id = "containers", label = "Bags & Bank",    w = 84 },
+		{ id = "skills",     label = "Weapons",        w = 66 },
+		{ id = "talents",    label = "Talents",        w = 60 },
+		{ id = "legacy",     label = "Legacy Talents", w = 96 },
+		{ id = "milestones", label = "Milestones",     w = 76 },
+		{ id = "quests",     label = "Quests",         w = 58 },
+		{ id = "mails",      label = "Mailbox",        w = 62 },
 	}
 	local sx = 0
 	for _, st in ipairs(subTabs) do
@@ -190,7 +412,7 @@ function Page:Create(parent)
 		end)
 		btn:SetPoint("LEFT", subBar, "LEFT", sx, 0)
 		f.subButtons[st.id] = btn
-		sx = sx + st.w + 6
+		sx = sx + st.w + 4
 	end
 
 	f.bagsToggle = NS:CreatePillButton(subBar, "Bags", 56, 26, function()
@@ -385,9 +607,12 @@ function Page:Refresh(arg)
 
 	local chars = NS:GetSortedCharacters("name", true)
 	local selectedChar = selectedGUID and AltTabDB and AltTabDB.characters and AltTabDB.characters[selectedGUID]
-	if not selectedChar or not NS:IsSameFactionAndRuleset(selectedChar) then
-		selectedGUID = NS:GetCurrentGUID()
-		if (not selectedGUID or not AltTabDB.characters[selectedGUID]) and chars[1] then
+	if not selectedChar or not NS:MatchesActiveScope(selectedChar) then
+		local curGUID = NS:GetCurrentGUID()
+		local curChar = curGUID and AltTabDB and AltTabDB.characters and AltTabDB.characters[curGUID]
+		if curChar and NS:MatchesActiveScope(curChar) then
+			selectedGUID = curGUID
+		elseif chars[1] then
 			selectedGUID = chars[1].guid
 		end
 	end
@@ -877,6 +1102,41 @@ function Page:Refresh(arg)
 
 			local numRows = math.max(1, math.ceil(#visible / 2))
 			y = y + numRows * 62 + 10
+		end
+
+	elseif currentSubTab == "milestones" then
+		local groups = EvaluateMilestones(char)
+		for _, grp in ipairs(groups) do
+			local doneCount = 0
+			for _, m in ipairs(grp.rows) do
+				if m.done then doneCount = doneCount + 1 end
+			end
+
+			hIdx = hIdx + 1
+			local h = GetHeaderFS(f, hIdx)
+			h:ClearAllPoints()
+			h:SetPoint("TOPLEFT", f.scrollWrap.content, "TOPLEFT", 2, -y)
+			h:SetText(string.format("%s  |cff99a5b8(%d / %d)|r", grp.title, doneCount, #grp.rows))
+			h:Show()
+			y = y + 22
+
+			for i, m in ipairs(grp.rows) do
+				rIdx = rIdx + 1
+				local r = GetListRow(f, rIdx)
+				r:ClearAllPoints()
+				r:SetPoint("TOPLEFT", f.scrollWrap.content, "TOPLEFT", 0, -y)
+				r:SetPoint("TOPRIGHT", f.scrollWrap.content, "TOPRIGHT", 0, -y)
+				r.bg:SetVertexColor(Theme.BG_ROW_ALT[1], Theme.BG_ROW_ALT[2], Theme.BG_ROW_ALT[3], (i % 2 == 0) and 0.50 or 0.20)
+
+				local iconTag = m.icon and string.format("|T%s:15:15:0:0:64:64:4:60:4:60|t  ", m.icon) or ""
+				local nameCol = m.done and "|cffffffff" or "|cffb8c2d1"
+				r.left:SetText(string.format("%s%s%s|r  |cff666d7a— %s|r", iconTag, nameCol, m.name, m.sub))
+				r.right:SetText(m.status)
+				r:Show()
+				y = y + 27
+			end
+
+			y = y + 10
 		end
 
 	elseif currentSubTab == "quests" then

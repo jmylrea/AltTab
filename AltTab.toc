@@ -3,7 +3,7 @@
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
 ## Notes: Account-wide alt manager for World of Warcraft Forever
 ## Author: jmylrea
-## Version: 0.2.0
+## Version: 0.3.0
 ## SavedVariables: AltTabDB
 ## X-Curse-Project-ID: 1832291
 

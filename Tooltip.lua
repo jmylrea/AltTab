@@ -188,7 +188,13 @@ local function AddItemCountsToTooltip(tooltip, data)
 	if not data or not data.id then return end
 
 	local targetID = data.id
-	local chars = NS:GetSortedCharacters("name", true)
+	local allChars = NS:GetSortedCharacters("name", true, true)
+	local chars = {}
+	for _, char in ipairs(allChars) do
+		if NS:IsSameFactionAndRuleset(char) then
+			table.insert(chars, char)
+		end
+	end
 	local lines = {}
 	local grandTotal = 0
 

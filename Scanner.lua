@@ -31,6 +31,7 @@ local function EnsureChar()
 			knownRecipes = {},
 			skills = {},
 			currencies = {},
+			milestones = {},
 		}
 		AltTabDB.characters[guid] = char
 	end
@@ -945,6 +946,79 @@ function NS:ScanItemCooldowns()
 	return changed
 end
 
+local MILESTONE_QUEST_IDS = {
+	4182, 6403, 6502,       -- Onyxia (Alliance): Dragonkin Menace -> Great Masquerade -> Drakefire Amulet
+	4903, 4941, 6566, 6602, -- Onyxia (Horde): Warlord's Command -> Eitrigg -> Wind Carries -> Blood of Black Dragon Champion
+	7046,                   -- Maraudon: The Scepter of Celebras
+	4743,                   -- UBRS: Seal of Ascension
+	5505, 5511,             -- Scholomance: The Key to Scholomance (Alliance / Horde)
+	3802,                   -- BRD: Dark Iron Legacy (Shadowforge Key)
+}
+
+local MILESTONE_SPELL_IDS = {
+	33388, -- Apprentice Riding (60%)
+	33391, -- Journeyman Riding (100%)
+	5784,  -- Felsteed (Warlock 60%)
+	23161, -- Dreadsteed (Warlock 100%)
+	13819, -- Summon Warhorse (Paladin 60%)
+	23214, -- Summon Charger (Paladin 100%)
+}
+
+local function CheckQuestCompleted(questID)
+	if C_QuestLog and type(C_QuestLog.IsQuestFlaggedCompleted) == "function" then
+		local ok, done = pcall(C_QuestLog.IsQuestFlaggedCompleted, questID)
+		if ok and done then return true end
+	end
+	if type(IsQuestFlaggedCompleted) == "function" then
+		local ok, done = pcall(IsQuestFlaggedCompleted, questID)
+		if ok and done then return true end
+	end
+	return false
+end
+
+local function CheckPlayerKnowsSpell(spellID)
+	if type(IsPlayerSpell) == "function" then
+		local ok, known = pcall(IsPlayerSpell, spellID)
+		if ok and known then return true end
+	end
+	if type(IsSpellKnown) == "function" then
+		local ok, known = pcall(IsSpellKnown, spellID)
+		if ok and known then return true end
+	end
+	if C_SpellBook and type(C_SpellBook.IsSpellKnown) == "function" then
+		local ok, known = pcall(C_SpellBook.IsSpellKnown, spellID)
+		if ok and known then return true end
+	end
+	return false
+end
+
+function NS:ScanMilestones()
+	local char = EnsureChar()
+	if not char then return end
+
+	local prev = char.milestones or {}
+	local quests = prev.quests or {}
+	local spells = prev.spells or {}
+
+	for _, qID in ipairs(MILESTONE_QUEST_IDS) do
+		if CheckQuestCompleted(qID) then
+			quests[qID] = true
+		end
+	end
+
+	for _, sID in ipairs(MILESTONE_SPELL_IDS) do
+		if CheckPlayerKnowsSpell(sID) then
+			spells[sID] = true
+		end
+	end
+
+	char.milestones = {
+		quests = quests,
+		spells = spells,
+		scannedAt = time(),
+	}
+end
+
 function NS:ScanAll()
 	NS:ScanCharacterInfo()
 	NS:ScanEquipment(false)
@@ -958,6 +1032,7 @@ function NS:ScanAll()
 	NS:ScanTalents()
 	NS:ScanLegacyTalents()
 	NS:ScanItemCooldowns()
+	NS:ScanMilestones()
 	NS:Fire("DATA_UPDATED")
 end
 
@@ -1108,6 +1183,22 @@ NS:RegisterEvent("SKILL_LINES_CHANGED", function()
 	ScheduleScan("professions", 0.35, function()
 		NS:ScanProfessions()
 		NS:ScanSkills()
+		NS:ScanMilestones()
+		NS:Fire("DATA_UPDATED")
+	end)
+end)
+
+NS:RegisterEvent("QUEST_TURNED_IN", function()
+	ScheduleScan("milestones", 0.5, function()
+		NS:ScanQuests()
+		NS:ScanMilestones()
+		NS:Fire("DATA_UPDATED")
+	end)
+end)
+
+NS:RegisterEvent("SPELLS_CHANGED", function()
+	ScheduleScan("milestonesSpells", 0.6, function()
+		NS:ScanMilestones()
 		NS:Fire("DATA_UPDATED")
 	end)
 end)
