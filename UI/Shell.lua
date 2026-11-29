@@ -10,6 +10,7 @@ local NAV_ITEMS = {
 	{ id = "characters",  label = "Characters",  desc = "Inspect any character's bags, bank, quests & mailbox" },
 	{ id = "equipment",   label = "Equipment",   desc = "Side-by-side equipped gear and item levels across all alts" },
 	{ id = "reputations", label = "Reputations", desc = "Faction standings across all characters" },
+	{ id = "milestones",  label = "Milestones",  desc = "Account-wide progression, riding, inventory & dungeon key matrix" },
 	{ id = "lockouts",    label = "Lockouts",    desc = "Active raid and dungeon lockouts for each character" },
 	{ id = "search",      label = "Search",      desc = "Instant item search across bags, bank, equipped & mail" },
 	{ id = "settings",    label = "Settings",    desc = "Customize appearance, minimap icon & addon behavior" },

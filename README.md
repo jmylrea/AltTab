@@ -26,6 +26,7 @@ An account-wide alt manager built specifically for **World of Warcraft Forever**
   - **Quests & Mailbox:** Active quest log and inbox list with attachment hover tooltips and `Shift-Click` item linking.
 - **Equipment:** 19-slot cross-alt gear comparison matrix with quality borders, item level badges, and modified-click item linking/preview.
 - **Reputations:** Cross-alt faction standing matrix with hover progress tooltips.
+- **Milestones:** Cross-alt completionist matrix tracking 18 milestones across all characters (Level 60, Riding, Bag/Reagent/Bank slots, Profession 300 caps, Onyxia attunement, and Dungeon Keys) with green/amber/dark cells and click-to-inspect drill-down.
 - **Lockouts:** Active raid and dungeon lockouts with boss progress and reset timers.
 - **Search:** Instant item search across **Bags, Bank, Keyring, Equipped gear, and Mail** with rarity filters and click-to-inspect.
 - **Settings:** Switch themes (`Blizzard Default` / `Modern Dark`), show or hide the minimap icon, toggle item/recipe tooltips, or reset window position & size.

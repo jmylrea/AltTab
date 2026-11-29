@@ -3,7 +3,7 @@
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
 ## Notes: Account-wide alt manager for World of Warcraft Forever
 ## Author: jmylrea
-## Version: 0.3.0
+## Version: 0.4.0
 ## SavedVariables: AltTabDB
 ## X-Curse-Project-ID: 1832291
 
@@ -16,6 +16,7 @@ UI\PageOverview.lua
 UI\PageCharacters.lua
 UI\PageEquipment.lua
 UI\PageReputations.lua
+UI\PageMilestones.lua
 UI\PageSearch.lua
 UI\PageLockouts.lua
 UI\PageSettings.lua

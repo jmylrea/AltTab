@@ -1,7 +1,7 @@
 local addonName, NS = ...
 _G[addonName] = NS
 
-NS.Version = "0.3.0"
+NS.Version = "0.4.0"
 NS.Name = addonName
 NS.Pages = {}
 NS.Callbacks = {}
