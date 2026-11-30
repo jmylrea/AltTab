@@ -13,18 +13,30 @@ local CELL_DONE_BORDER = { 0.12, 0.78, 0.50, 0.85 }
 local CELL_PROG_BG     = { 0.28, 0.20, 0.05, 0.62 }
 local CELL_PROG_BORDER = { 0.72, 0.54, 0.16, 0.65 }
 
-local function FindItemWhere(char, itemID)
-	if not char or not itemID then return nil end
+local function MatchesSlotItem(it, itemID, namePattern)
+	if not it then return false end
+	if itemID and it.id == itemID then return true end
+	if namePattern then
+		local lbl = (it.link and it.link:lower())
+			or (it.id and C_Item and C_Item.GetItemNameByID and (C_Item.GetItemNameByID(it.id) or ""):lower())
+			or ""
+		if lbl ~= "" and lbl:find(namePattern, 1, true) then return true end
+	end
+	return false
+end
+
+local function FindItemWhere(char, itemID, namePattern)
+	if not char or (not itemID and not namePattern) then return nil end
 	if char.keyring and char.keyring.slots then
 		for _, it in pairs(char.keyring.slots) do
-			if it.id == itemID then return "Keyring" end
+			if MatchesSlotItem(it, itemID, namePattern) then return "Keyring" end
 		end
 	end
 	if char.bags then
 		for _, bag in pairs(char.bags) do
 			if bag.slots then
 				for _, it in pairs(bag.slots) do
-					if it.id == itemID then return "Bags" end
+					if MatchesSlotItem(it, itemID, namePattern) then return "Bags" end
 				end
 			end
 		end
@@ -33,14 +45,14 @@ local function FindItemWhere(char, itemID)
 		for _, bag in pairs(char.bank) do
 			if bag.slots then
 				for _, it in pairs(bag.slots) do
-					if it.id == itemID then return "Bank" end
+					if MatchesSlotItem(it, itemID, namePattern) then return "Bank" end
 				end
 			end
 		end
 	end
 	if char.equipment then
 		for _, it in pairs(char.equipment) do
-			if it.id == itemID then return "Equipped" end
+			if MatchesSlotItem(it, itemID, namePattern) then return "Equipped" end
 		end
 	end
 	return nil
@@ -79,8 +91,8 @@ local function EvalProfCell(prof, emptyDetail)
 	return 1, string.format("|cffffd740%d%s|r", rank, warn), detail
 end
 
-local function EvalKeyCell(char, itemID, questIDs, subDesc)
-	local loc = FindItemWhere(char, itemID)
+local function EvalKeyCell(char, itemID, questIDs, subDesc, namePattern, partialID, partialNote)
+	local loc = FindItemWhere(char, itemID, namePattern)
 	if loc then
 		return 2, "|cff38ef9cDONE|r", string.format("Collected (%s) — %s", loc, subDesc)
 	end
@@ -90,6 +102,12 @@ local function EvalKeyCell(char, itemID, questIDs, subDesc)
 			if mQuests[qID] then
 				return 2, "|cff38ef9cDONE|r", "Quest completed — " .. subDesc
 			end
+		end
+	end
+	if partialID then
+		local pLoc = FindItemWhere(char, partialID)
+		if pLoc then
+			return 1, "|cffffd7401/2|r", string.format("%s (%s) — %s", partialNote or "In progress", pLoc, subDesc)
 		end
 	end
 	return 0, "|cff555d6b--|r", "Not yet collected — " .. subDesc
@@ -260,10 +278,34 @@ local MILESTONE_DEFS = {
 		end,
 	},
 	{
+		id = "workshopKey",
+		name = "Workshop Key",
+		icon = "Interface\\Icons\\INV_Misc_Key_06",
+		eval = function(char) return EvalKeyCell(char, 6893, nil, "Gnomeregan Back Entrance") end,
+	},
+	{
+		id = "dalaranKey",
+		name = "Dalaran Sewer Key",
+		icon = "Interface\\Icons\\INV_Misc_Key_04",
+		eval = function(char) return EvalKeyCell(char, nil, nil, "City of Dalaran Sewer Entrance", "dalaran sewer key") end,
+	},
+	{
 		id = "scarletKey",
 		name = "The Scarlet Key",
 		icon = "Interface\\Icons\\INV_Misc_Key_01",
 		eval = function(char) return EvalKeyCell(char, 7146, nil, "Scarlet Monastery & Stratholme Live") end,
+	},
+	{
+		id = "zfMallet",
+		name = "Mallet of Zul'Farrak",
+		icon = "Interface\\Icons\\INV_Hammer_19",
+		eval = function(char) return EvalKeyCell(char, 9240, nil, "Summons Gahz'rilla in Zul'Farrak", nil, 9241, "Sacred Mallet acquired; consecrate at Altar of Zul") end,
+	},
+	{
+		id = "scepterCelebras",
+		name = "Scepter of Celebras",
+		icon = "Interface\\Icons\\INV_Staff_16",
+		eval = function(char) return EvalKeyCell(char, 17191, { 7046 }, "Maraudon Inner Portal") end,
 	},
 	{
 		id = "shadowforgeKey",
@@ -272,10 +314,10 @@ local MILESTONE_DEFS = {
 		eval = function(char) return EvalKeyCell(char, 11000, { 3802 }, "Blackrock Depths") end,
 	},
 	{
-		id = "scepterCelebras",
-		name = "Scepter of Celebras",
-		icon = "Interface\\Icons\\INV_Staff_16",
-		eval = function(char) return EvalKeyCell(char, 17191, { 7046 }, "Maraudon Inner Portal") end,
+		id = "prisonCellKey",
+		name = "Prison Cell Key",
+		icon = "Interface\\Icons\\INV_Misc_Key_03",
+		eval = function(char) return EvalKeyCell(char, 11140, nil, "Blackrock Depths Detention Block") end,
 	},
 	{
 		id = "crescentKey",
@@ -357,23 +399,33 @@ function Page:Refresh()
 
 	local chars = NS:GetSortedCharacters("level", false)
 
-	-- Count total trackable milestones & pre-evaluate matrix so headers show [done/total]
-	local totalMilestones = 0
-	local doneByChar = {}
-	for cIdx = 1, #chars do doneByChar[cIdx] = 0 end
+	-- Count per-character applicable milestones & pre-evaluate matrix so headers show [done/total]
+	local doneByChar, totalByChar = {}, {}
+	for cIdx = 1, #chars do
+		doneByChar[cIdx] = 0
+		totalByChar[cIdx] = 0
+	end
 
 	local evalCache = {}
+	local rowApplicable = {}
 	for dIdx, def in ipairs(MILESTONE_DEFS) do
 		if not def.category then
-			totalMilestones = totalMilestones + 1
 			evalCache[dIdx] = {}
+			local anyApplicable = false
 			for cIdx, char in ipairs(chars) do
+				if not def.faction or def.faction == char.faction then
+					anyApplicable = true
+				end
 				local state, text, detail = def.eval(char)
 				evalCache[dIdx][cIdx] = { state = state, text = text, detail = detail }
-				if state == 2 then
-					doneByChar[cIdx] = doneByChar[cIdx] + 1
+				if state >= 0 then
+					totalByChar[cIdx] = totalByChar[cIdx] + 1
+					if state == 2 then
+						doneByChar[cIdx] = doneByChar[cIdx] + 1
+					end
 				end
 			end
+			rowApplicable[dIdx] = anyApplicable or (#chars == 0)
 		end
 	end
 
@@ -409,15 +461,16 @@ function Page:Refresh()
 		end
 
 		local done = doneByChar[cIdx] or 0
-		local isAllDone = (totalMilestones > 0 and done >= totalMilestones)
+		local totalForChar = totalByChar[cIdx] or 0
+		local isAllDone = (totalForChar > 0 and done >= totalForChar)
 		local scoreCol = isAllDone and "|cff38ef9c" or ((done > 0) and "|cffffd740" or "|cff666d7a")
-		h.score:SetText(string.format("%s%d/%d|r", scoreCol, done, totalMilestones))
+		h.score:SetText(string.format("%s%d/%d|r", scoreCol, done, totalForChar))
 
 		h:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
 			GameTooltip:AddLine(NS:ColorizeClass(char.name, char.classFile))
 			GameTooltip:AddLine(string.format("Level %d %s %s", char.level or 1, char.raceName or "", char.className or ""), 0.85, 0.88, 0.92)
-			GameTooltip:AddLine(string.format("Milestones Completed: %d / %d", done, totalMilestones), 0.22, 0.94, 0.61)
+			GameTooltip:AddLine(string.format("Milestones Completed: %d / %d", done, totalForChar), 0.22, 0.94, 0.61)
 			GameTooltip:AddLine(" ")
 			GameTooltip:AddLine("Click to open character Milestones", 0.65, 0.70, 0.78)
 			GameTooltip:Show()
@@ -454,7 +507,7 @@ function Page:Refresh()
 			ch.label:SetText(def.category)
 			ch:Show()
 			y = y + CAT_H
-		else
+		elseif rowApplicable[dIdx] then
 			rowIdx = rowIdx + 1
 			local row = f.rows[rowIdx]
 			if not row then

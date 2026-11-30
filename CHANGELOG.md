@@ -1,5 +1,4 @@
-## v0.4.0
+## v0.4.1
 
 ### New & Improved
-- **Cross-Alt Milestones Matrix:** Added a top-level **Milestones** page in the left sidebar displaying an account-wide completionist grid across 18 milestones (**Level 60, 60% & 100% Riding, Bag / Reagent / Bank Bag slots, Primary & Secondary Profession 300 caps, Onyxia's Lair attunement, and 7 Classic Dungeon Keys**).
-- **Color-Coded Completion Board:** Completed cells light up emerald green, in-progress or ready-to-unlock milestones glow amber/gold, and hovering or clicking any cell shows detailed progress and jumps straight to that character's Milestones view.
+- **Expanded Dungeon Keys & Access:** Added **Workshop Key** (Gnomeregan), **Dalaran Sewer Key** (WoW Forever's City of Dalaran dungeon), **Mallet of Zul'Farrak** (with in-progress *Sacred Mallet* detection), and **Prison Cell Key** (BRD) to both the **Milestones Matrix** and **Characters → Milestones** views, ordered by dungeon level.

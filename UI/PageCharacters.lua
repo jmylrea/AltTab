@@ -94,18 +94,30 @@ local PROF_TIER_NAMES = {
 	[300] = "Artisan (300)",
 }
 
-local function FindItemWhereOnChar(char, itemID)
-	if not char or not itemID then return nil end
+local function MatchesCharSlotItem(it, itemID, namePattern)
+	if not it then return false end
+	if itemID and it.id == itemID then return true end
+	if namePattern then
+		local lbl = (it.link and it.link:lower())
+			or (it.id and C_Item and C_Item.GetItemNameByID and (C_Item.GetItemNameByID(it.id) or ""):lower())
+			or ""
+		if lbl ~= "" and lbl:find(namePattern, 1, true) then return true end
+	end
+	return false
+end
+
+local function FindItemWhereOnChar(char, itemID, namePattern)
+	if not char or (not itemID and not namePattern) then return nil end
 	if char.keyring and char.keyring.slots then
 		for _, it in pairs(char.keyring.slots) do
-			if it.id == itemID then return "Keyring" end
+			if MatchesCharSlotItem(it, itemID, namePattern) then return "Keyring" end
 		end
 	end
 	if char.bags then
 		for _, bag in pairs(char.bags) do
 			if bag.slots then
 				for _, it in pairs(bag.slots) do
-					if it.id == itemID then return "Bags" end
+					if MatchesCharSlotItem(it, itemID, namePattern) then return "Bags" end
 				end
 			end
 		end
@@ -114,14 +126,14 @@ local function FindItemWhereOnChar(char, itemID)
 		for _, bag in pairs(char.bank) do
 			if bag.slots then
 				for _, it in pairs(bag.slots) do
-					if it.id == itemID then return "Bank" end
+					if MatchesCharSlotItem(it, itemID, namePattern) then return "Bank" end
 				end
 			end
 		end
 	end
 	if char.equipment then
 		for _, it in pairs(char.equipment) do
-			if it.id == itemID then return "Equipped" end
+			if MatchesCharSlotItem(it, itemID, namePattern) then return "Equipped" end
 		end
 	end
 	return nil
@@ -272,32 +284,48 @@ local function EvaluateMilestones(char)
 		},
 	}
 
-	-- 4. Dungeon Keys & Access Items
+	-- 4. Dungeon Keys & Access Items (ordered by dungeon level)
 	local keyDefs = {
-		{ id = 7146,  q = {},             icon = "Interface\\Icons\\INV_Misc_Key_01",     name = "The Scarlet Key",     sub = "Scarlet Monastery (Armory & Cathedral) & Stratholme Live" },
-		{ id = 11000, q = { 3802 },       icon = "Interface\\Icons\\INV_Misc_Key_08",     name = "Shadowforge Key",     sub = "Blackrock Depths (Gates & Shadowforge Lock)" },
-		{ id = 17191, q = { 7046 },       icon = "Interface\\Icons\\INV_Staff_16",        name = "Scepter of Celebras", sub = "Maraudon (Inner Falls Portal)" },
-		{ id = 18249, q = {},             icon = "Interface\\Icons\\INV_Misc_Key_10",     name = "Crescent Key",        sub = "Dire Maul (West & North Wings)" },
-		{ id = 12382, q = {},             icon = "Interface\\Icons\\INV_Misc_Key_13",     name = "Key to the City",     sub = "Stratholme (Service Entrance)" },
-		{ id = 13704, q = { 5505, 5511 }, icon = "Interface\\Icons\\INV_Misc_Key_11",     name = "Skeleton Key",        sub = "Scholomance (Main Entrance)" },
-		{ id = 12344, q = { 4743 },       icon = "Interface\\Icons\\INV_Jewelry_Ring_01", name = "Seal of Ascension",   sub = "Upper Blackrock Spire (Door Seal)" },
+		{ id = 6893,  q = {},             icon = "Interface\\Icons\\INV_Misc_Key_06",     name = "Workshop Key",         sub = "Gnomeregan (Back Entrance)" },
+		{ id = nil,   q = {}, nameMatch = "dalaran sewer key", icon = "Interface\\Icons\\INV_Misc_Key_04", name = "Dalaran Sewer Key", sub = "City of Dalaran (Sewer Grate Entrance)" },
+		{ id = 7146,  q = {},             icon = "Interface\\Icons\\INV_Misc_Key_01",     name = "The Scarlet Key",      sub = "Scarlet Monastery (Armory & Cathedral) & Stratholme Live" },
+		{ id = 9240,  q = {}, partialID = 9241, icon = "Interface\\Icons\\INV_Hammer_19", name = "Mallet of Zul'Farrak", sub = "Zul'Farrak (Summons Gahz'rilla)" },
+		{ id = 17191, q = { 7046 },       icon = "Interface\\Icons\\INV_Staff_16",        name = "Scepter of Celebras",  sub = "Maraudon (Inner Falls Portal)" },
+		{ id = 11000, q = { 3802 },       icon = "Interface\\Icons\\INV_Misc_Key_08",     name = "Shadowforge Key",      sub = "Blackrock Depths (Gates & Shadowforge Lock)" },
+		{ id = 11140, q = {},             icon = "Interface\\Icons\\INV_Misc_Key_03",     name = "Prison Cell Key",      sub = "Blackrock Depths (Detention Block)" },
+		{ id = 18249, q = {},             icon = "Interface\\Icons\\INV_Misc_Key_10",     name = "Crescent Key",         sub = "Dire Maul (West & North Wings)" },
+		{ id = 12382, q = {},             icon = "Interface\\Icons\\INV_Misc_Key_13",     name = "Key to the City",      sub = "Stratholme (Service Entrance)" },
+		{ id = 13704, q = { 5505, 5511 }, icon = "Interface\\Icons\\INV_Misc_Key_11",     name = "Skeleton Key",         sub = "Scholomance (Main Entrance)" },
+		{ id = 12344, q = { 4743 },       icon = "Interface\\Icons\\INV_Jewelry_Ring_01", name = "Seal of Ascension",    sub = "Upper Blackrock Spire (Door Seal)" },
 	}
 	local keyRows = {}
 	for _, kd in ipairs(keyDefs) do
-		local loc = FindItemWhereOnChar(char, kd.id)
-		local qDone = false
-		for _, qID in ipairs(kd.q) do
-			if mQuests[qID] then qDone = true; break end
+		if not kd.faction or kd.faction == char.faction then
+			local loc = FindItemWhereOnChar(char, kd.id, kd.nameMatch)
+			local qDone = false
+			for _, qID in ipairs(kd.q) do
+				if mQuests[qID] then qDone = true; break end
+			end
+			local partialLoc = (not loc and not qDone and kd.partialID) and FindItemWhereOnChar(char, kd.partialID) or nil
+			local done = (loc ~= nil) or qDone
+			local status
+			if loc then
+				status = "|cff00d99bCollected (" .. loc .. ")|r"
+			elseif qDone then
+				status = "|cff00d99bQuest Completed|r"
+			elseif partialLoc then
+				status = "|cffffb347Sacred Mallet (" .. partialLoc .. ")|r"
+			else
+				status = "|cff666d7aMissing|r"
+			end
+			table.insert(keyRows, {
+				icon = kd.icon,
+				name = kd.name,
+				sub  = kd.sub,
+				done = done,
+				status = status,
+			})
 		end
-		local done = (loc ~= nil) or qDone
-		table.insert(keyRows, {
-			icon = kd.icon,
-			name = kd.name,
-			sub  = kd.sub,
-			done = done,
-			status = loc and ("|cff00d99bCollected (" .. loc .. ")|r")
-				or (qDone and "|cff00d99bQuest Completed|r" or "|cff666d7aMissing|r"),
-		})
 	end
 
 	return {
