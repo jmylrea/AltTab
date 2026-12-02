@@ -85,6 +85,21 @@ local function FormatProfShort(p)
 	return string.format("%s%d|r|cff666d7a/%d|r", GetProfRankColorHex(p.rank), p.rank, p.maxRank or 0)
 end
 
+local function GetRestedColorHex(pct, totalRest, maxRest, isFull)
+	pct = tonumber(pct) or 0
+	if isFull or pct >= 150 then
+		return "|cff00d99b" -- Green (150%+ or at cap)
+	elseif pct >= 100 then
+		return "|cffffd740" -- Yellow (100-149%)
+	elseif pct >= 50 then
+		return "|cffff9b42" -- Orange (50-99%)
+	elseif pct >= 10 then
+		return "|cffeb4f4f" -- Red (10-49%)
+	else
+		return "|cff99a5b8" -- Grey (0-9%)
+	end
+end
+
 local function GetCellValue(char, key)
 	if key == "name" then
 		local dot = (char.faction == "Alliance") and "|cff4a90f2*|r " or "|cffe54747*|r "
@@ -104,8 +119,8 @@ local function GetCellValue(char, key)
 		if (char.level or 1) >= maxLevel then
 			return "|cff555d6bMax|r"
 		end
-		local pct, _, _, _, _, isFull = NS:GetCharacterRestedInfo(char)
-		local col = isFull and "|cff00d99b" or (pct >= 50 and "|cffffd740" or "|cff99a5b8")
+		local pct, totalRest, maxRest, _, _, isFull = NS:GetCharacterRestedInfo(char)
+		local col = GetRestedColorHex(pct, totalRest, maxRest, isFull)
 		local warn = (not char.isResting and not isFull) and " |cffffd740!|r" or ""
 		return col .. pct .. "%|r" .. warn
 	elseif key == "money" then
@@ -865,8 +880,9 @@ function Page:Refresh()
 				GameTooltip:AddLine("Location: " .. char.zone, 0.75, 0.80, 0.86)
 			end
 			if maxRest > 0 then
+				local rCol = GetRestedColorHex(pct, totalRest, maxRest, isFull)
 				GameTooltip:AddLine(" ")
-				GameTooltip:AddDoubleLine("Rested XP:", string.format("|cff00d99b%d%%|r (%s / %s)", pct, BreakUpLargeNumbers(math.floor(totalRest)), BreakUpLargeNumbers(maxRest)), 0.85, 0.88, 0.92, 1, 1, 1)
+				GameTooltip:AddDoubleLine("Rested XP:", string.format("%s%d%%|r (%s / %s)", rCol, pct, BreakUpLargeNumbers(math.floor(totalRest)), BreakUpLargeNumbers(maxRest)), 0.85, 0.88, 0.92, 1, 1, 1)
 				if offlineRest > 0 then
 					GameTooltip:AddDoubleLine("Earned Offline:", "+" .. BreakUpLargeNumbers(offlineRest) .. " XP", 0.65, 0.70, 0.78, 0.0, 0.85, 0.61)
 				end

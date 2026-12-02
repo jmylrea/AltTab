@@ -139,6 +139,15 @@ local function FindItemWhereOnChar(char, itemID, namePattern)
 	return nil
 end
 
+local function GetMilestoneTierHex(rank)
+	rank = tonumber(rank) or 0
+	if rank >= 300 then return "|cff00d99b"
+	elseif rank >= 225 then return "|cffffd740"
+	elseif rank >= 150 then return "|cffff9b42"
+	elseif rank >= 75 then return "|cffeb4f4f"
+	else return "|cff99a5b8" end
+end
+
 local function BuildProfMilestoneRow(prof, slotLabel)
 	if not prof or not prof.name then
 		return {
@@ -152,21 +161,22 @@ local function BuildProfMilestoneRow(prof, slotLabel)
 	local rank = prof.rank or 0
 	local maxRank = prof.maxRank or 75
 	local tierLabel = PROF_TIER_NAMES[maxRank] or (tostring(maxRank) .. " cap")
-	local isArtisan = (maxRank >= 300)
-	local needsTrainer = (not isArtisan) and ((maxRank - rank) <= 15)
+	local isMaxed = (rank >= 300)
+	local needsTrainer = (maxRank < 300) and ((maxRank - rank) <= 15)
+	local col = GetMilestoneTierHex(rank)
 	local status
-	if isArtisan then
-		status = string.format("|cff00d99bArtisan Unlocked (%d/300)|r", rank)
+	if isMaxed then
+		status = string.format("%sMaxed (300/300)|r", col)
 	elseif needsTrainer then
-		status = string.format("|cffffd740Train Next Tier! (%d/%d)|r", rank, maxRank)
+		status = string.format("%sTrain Next Tier! (%d/%d)|r", col, rank, maxRank)
 	else
-		status = string.format("|cffffb347%s (%d/%d)|r", tierLabel, rank, maxRank)
+		status = string.format("%s%s (%d/%d)|r", col, tierLabel, rank, maxRank)
 	end
 	return {
 		icon = prof.icon or "Interface\\Icons\\INV_Misc_Book_09",
 		name = prof.name,
-		sub  = "Unlock Artisan (300 max skill cap)",
-		done = isArtisan,
+		sub  = "Reach 300 skill",
+		done = isMaxed,
 		status = status,
 	}
 end

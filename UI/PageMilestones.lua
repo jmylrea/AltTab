@@ -8,10 +8,22 @@ local COL_W   = 68
 local ROW_H   = 28
 local CAT_H   = 22
 
-local CELL_DONE_BG     = { 0.04, 0.34, 0.22, 0.82 }
-local CELL_DONE_BORDER = { 0.12, 0.78, 0.50, 0.85 }
-local CELL_PROG_BG     = { 0.28, 0.20, 0.05, 0.62 }
-local CELL_PROG_BORDER = { 0.72, 0.54, 0.16, 0.65 }
+-- 5-tier progression color scheme matching Overview -> Professions:
+-- 0 = Grey, 1 = Red, 2 = Orange, 3 = Yellow, 4 = Emerald Green
+local TIER_HEX = {
+	[0] = "|cff99a5b8",
+	[1] = "|cffeb4f4f",
+	[2] = "|cffff9b42",
+	[3] = "|cffffd740",
+	[4] = "|cff00d99b",
+}
+
+local TIER_CELL_STYLE = {
+	[1] = { bg = { 0.25, 0.07, 0.08, 0.56 }, border = { 0.72, 0.22, 0.22, 0.65 } }, -- Red
+	[2] = { bg = { 0.28, 0.14, 0.05, 0.58 }, border = { 0.80, 0.44, 0.15, 0.65 } }, -- Orange
+	[3] = { bg = { 0.28, 0.22, 0.05, 0.60 }, border = { 0.78, 0.65, 0.16, 0.68 } }, -- Yellow
+	[4] = { bg = { 0.04, 0.34, 0.22, 0.82 }, border = { 0.12, 0.78, 0.50, 0.85 } }, -- Emerald Green
+}
 
 local function MatchesSlotItem(it, itemID, namePattern)
 	if not it then return false end
@@ -84,36 +96,37 @@ local function EvalProfCell(prof, emptyDetail)
 	local rank = prof.rank or 0
 	local maxRank = prof.maxRank or 75
 	if rank >= 300 then
-		return 2, "|cff38ef9c300|r", string.format("%s: 300 / 300 (Maxed!)", prof.name)
+		return 4, TIER_HEX[4] .. "300|r", string.format("%s: 300 / 300 (Maxed!)", prof.name)
 	end
+	local tier = (rank >= 225 and 3) or (rank >= 150 and 2) or (rank >= 75 and 1) or 0
 	local warn = (maxRank < 300 and (maxRank - rank) <= 15) and "!" or ""
 	local detail = string.format("%s: %d / %d%s", prof.name, rank, maxRank, (warn ~= "") and " (Train next tier!)" or "")
-	return 1, string.format("|cffffd740%d%s|r", rank, warn), detail
+	return tier, string.format("%s%d%s|r", TIER_HEX[tier], rank, warn), detail
 end
 
 local function EvalKeyCell(char, itemID, questIDs, subDesc, namePattern, partialID, partialNote)
 	local loc = FindItemWhere(char, itemID, namePattern)
 	if loc then
-		return 2, "|cff38ef9cDONE|r", string.format("Collected (%s) — %s", loc, subDesc)
+		return 4, TIER_HEX[4] .. "DONE|r", string.format("Collected (%s) — %s", loc, subDesc)
 	end
 	local mQuests = (char.milestones and char.milestones.quests) or {}
 	if questIDs then
 		for _, qID in ipairs(questIDs) do
 			if mQuests[qID] then
-				return 2, "|cff38ef9cDONE|r", "Quest completed — " .. subDesc
+				return 4, TIER_HEX[4] .. "DONE|r", "Quest completed — " .. subDesc
 			end
 		end
 	end
 	if partialID then
 		local pLoc = FindItemWhere(char, partialID)
 		if pLoc then
-			return 1, "|cffffd7401/2|r", string.format("%s (%s) — %s", partialNote or "In progress", pLoc, subDesc)
+			return 2, TIER_HEX[2] .. "1/2|r", string.format("%s (%s) — %s", partialNote or "In progress", pLoc, subDesc)
 		end
 	end
 	return 0, "|cff555d6b--|r", "Not yet collected — " .. subDesc
 end
 
--- Returns state (2 = green done, 1 = amber in-progress, 0 = dark missing), shortCellText, tooltipDetail
+-- Returns tier (0 = grey, 1 = red, 2 = orange, 3 = yellow, 4 = green done), shortCellText, tooltipDetail
 local MILESTONE_DEFS = {
 	{ category = "PROGRESSION & RIDING" },
 	{
@@ -124,12 +137,10 @@ local MILESTONE_DEFS = {
 			local maxLvl = (GetMaxLevelForPlayerExpansion and GetMaxLevelForPlayerExpansion()) or 60
 			local lvl = char.level or 1
 			if lvl >= maxLvl then
-				return 2, string.format("|cff38ef9c%d|r", lvl), string.format("Max Level (%d) reached!", maxLvl)
-			elseif lvl >= 30 then
-				return 1, string.format("|cffffd740%d|r", lvl), string.format("Level %d / %d", lvl, maxLvl)
-			else
-				return 0, string.format("|cff8892a4%d|r", lvl), string.format("Level %d / %d", lvl, maxLvl)
+				return 4, string.format("%s%d|r", TIER_HEX[4], lvl), string.format("Max Level (%d) reached!", maxLvl)
 			end
+			local tier = (lvl >= 45 and 3) or (lvl >= 30 and 2) or (lvl >= 15 and 1) or 0
+			return tier, string.format("%s%d|r", TIER_HEX[tier], lvl), string.format("Level %d / %d", lvl, maxLvl)
 		end,
 	},
 	{
@@ -140,9 +151,9 @@ local MILESTONE_DEFS = {
 			local has60 = GetRidingFlags(char)
 			local lvl = char.level or 1
 			if has60 then
-				return 2, "|cff38ef9cDONE|r", "Apprentice Riding (60% ground speed) trained"
+				return 4, TIER_HEX[4] .. "DONE|r", "Apprentice Riding (60% ground speed) trained"
 			elseif lvl >= 40 then
-				return 1, "|cffffd740AVAIL|r", "Eligible now (Level 40+) — visit riding trainer"
+				return 3, TIER_HEX[3] .. "AVAIL|r", "Eligible now (Level 40+) — visit riding trainer"
 			else
 				return 0, "|cff555d6b--|r", string.format("Requires Level 40 (currently Level %d)", lvl)
 			end
@@ -156,9 +167,9 @@ local MILESTONE_DEFS = {
 			local _, has100 = GetRidingFlags(char)
 			local lvl = char.level or 1
 			if has100 then
-				return 2, "|cff38ef9cDONE|r", "Journeyman Riding (100% epic ground speed) trained"
+				return 4, TIER_HEX[4] .. "DONE|r", "Journeyman Riding (100% epic ground speed) trained"
 			elseif lvl >= 60 then
-				return 1, "|cffffd740AVAIL|r", "Eligible now (Level 60) — visit riding trainer"
+				return 3, TIER_HEX[3] .. "AVAIL|r", "Eligible now (Level 60) — visit riding trainer"
 			else
 				return 0, "|cff555d6b--|r", string.format("Requires Level 60 (currently Level %d)", lvl)
 			end
@@ -176,11 +187,11 @@ local MILESTONE_DEFS = {
 				if char.bags and char.bags[bagID] and (char.bags[bagID].size or 0) > 0 then n = n + 1 end
 			end
 			if n >= 4 then
-				return 2, "|cff38ef9c4/4|r", "All 4 character bag slots equipped"
-			elseif n > 0 then
-				return 1, string.format("|cffffd740%d/4|r", n), string.format("%d of 4 character bag slots equipped", n)
+				return 4, TIER_HEX[4] .. "4/4|r", "All 4 character bag slots equipped"
+			elseif n == 0 then
+				return 0, TIER_HEX[0] .. "0/4|r", "No extra character bags equipped"
 			else
-				return 0, "|cff555d6b0/4|r", "No extra character bags equipped"
+				return n, string.format("%s%d/4|r", TIER_HEX[n], n), string.format("%d of 4 character bag slots equipped", n)
 			end
 		end,
 	},
@@ -191,7 +202,7 @@ local MILESTONE_DEFS = {
 		eval = function(char)
 			local sz = (char.bags and char.bags[5] and char.bags[5].size) or 0
 			if sz > 0 then
-				return 2, string.format("|cff38ef9c%d|r", sz), string.format("Reagent bag equipped (%d slots)", sz)
+				return 4, string.format("%s%d|r", TIER_HEX[4], sz), string.format("Reagent bag equipped (%d slots)", sz)
 			end
 			return 0, "|cff555d6b--|r", "No reagent bag equipped"
 		end,
@@ -209,11 +220,12 @@ local MILESTONE_DEFS = {
 				if char.bank and char.bank[bagID] and (char.bank[bagID].size or 0) > 0 then n = n + 1 end
 			end
 			if n >= 6 then
-				return 2, "|cff38ef9c6/6|r", "All 6 extra bank bag slots unlocked & equipped"
-			elseif n > 0 then
-				return 1, string.format("|cffffd740%d/6|r", n), string.format("%d of 6 extra bank bag slots unlocked", n)
+				return 4, TIER_HEX[4] .. "6/6|r", "All 6 extra bank bag slots unlocked & equipped"
+			elseif n == 0 then
+				return 0, TIER_HEX[0] .. "0/6|r", "No extra bank bag slots unlocked yet"
 			else
-				return 0, "|cff555d6b0/6|r", "No extra bank bag slots unlocked yet"
+				local tier = (n >= 5 and 3) or (n >= 3 and 2) or 1
+				return tier, string.format("%s%d/6|r", TIER_HEX[tier], n), string.format("%d of 6 extra bank bag slots unlocked", n)
 			end
 		end,
 	},
@@ -249,6 +261,14 @@ local MILESTONE_DEFS = {
 			return EvalProfCell(char.professions and char.professions.firstAid, "First Aid not learned")
 		end,
 	},
+	{
+		id = "fishing",
+		name = "Fishing (300)",
+		icon = "Interface\\Icons\\Trade_Fishing",
+		eval = function(char)
+			return EvalProfCell(char.professions and char.professions.fishing, "Fishing not learned")
+		end,
+	},
 
 	{ category = "ATTUNEMENTS & DUNGEON KEYS" },
 	{
@@ -261,17 +281,18 @@ local MILESTONE_DEFS = {
 			local loc = FindItemWhere(char, 16309)
 			if loc or mQuests[6502] or mQuests[6602] then
 				local where = loc and (" (" .. loc .. ")") or ""
-				return 2, "|cff38ef9cDONE|r", "Attuned — Drakefire Amulet" .. where
+				return 4, TIER_HEX[4] .. "DONE|r", "Attuned — Drakefire Amulet" .. where
 			end
 			if char.faction == "Horde" then
 				local step = (mQuests[6566] and 3) or (mQuests[4941] and 2) or (mQuests[4903] and 1) or 0
 				if step > 0 then
-					return 1, string.format("|cffffd740%d/4|r", step), string.format("Rexxar chain in progress (Step %d of 4)", step)
+					return step, string.format("%s%d/4|r", TIER_HEX[step], step), string.format("Rexxar chain in progress (Step %d of 4)", step)
 				end
 			else
 				local step = (mQuests[6403] and 2) or (mQuests[4182] and 1) or 0
 				if step > 0 then
-					return 1, string.format("|cffffd740%d/3|r", step), string.format("Marshal Windsor chain in progress (Step %d of 3)", step)
+					local tier = (step >= 2) and 3 or 1
+					return tier, string.format("%s%d/3|r", TIER_HEX[tier], step), string.format("Marshal Windsor chain in progress (Step %d of 3)", step)
 				end
 			end
 			return 0, scanned and "|cff555d6b--|r" or "|cff555d6b?|r", scanned and "Not yet attuned" or "Log into this character once to scan quest progress"
@@ -420,7 +441,7 @@ function Page:Refresh()
 				evalCache[dIdx][cIdx] = { state = state, text = text, detail = detail }
 				if state >= 0 then
 					totalByChar[cIdx] = totalByChar[cIdx] + 1
-					if state == 2 then
+					if state == 4 then
 						doneByChar[cIdx] = doneByChar[cIdx] + 1
 					end
 				end
@@ -462,9 +483,9 @@ function Page:Refresh()
 
 		local done = doneByChar[cIdx] or 0
 		local totalForChar = totalByChar[cIdx] or 0
-		local isAllDone = (totalForChar > 0 and done >= totalForChar)
-		local scoreCol = isAllDone and "|cff38ef9c" or ((done > 0) and "|cffffd740" or "|cff666d7a")
-		h.score:SetText(string.format("%s%d/%d|r", scoreCol, done, totalForChar))
+		local ratio = (totalForChar > 0) and (done / totalForChar) or 0
+		local scoreTier = (ratio >= 1 and 4) or (ratio >= 0.75 and 3) or (ratio >= 0.50 and 2) or (ratio >= 0.25 and 1) or 0
+		h.score:SetText(string.format("%s%d/%d|r", TIER_HEX[scoreTier], done, totalForChar))
 
 		h:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
@@ -549,12 +570,10 @@ function Page:Refresh()
 				cell:SetPoint("LEFT", row, "LEFT", LABEL_W + (cIdx - 1) * COL_W + 3, 0)
 
 				local ev = rowEvals[cIdx] or { state = 0, text = "|cff555d6b--|r", detail = "" }
-				if ev.state == 2 then
-					cell.bg:SetVertexColor(CELL_DONE_BG[1], CELL_DONE_BG[2], CELL_DONE_BG[3], CELL_DONE_BG[4])
-					cell.border:SetColor(CELL_DONE_BORDER)
-				elseif ev.state == 1 then
-					cell.bg:SetVertexColor(CELL_PROG_BG[1], CELL_PROG_BG[2], CELL_PROG_BG[3], CELL_PROG_BG[4])
-					cell.border:SetColor(CELL_PROG_BORDER)
+				local style = TIER_CELL_STYLE[ev.state]
+				if style then
+					cell.bg:SetVertexColor(style.bg[1], style.bg[2], style.bg[3], style.bg[4])
+					cell.border:SetColor(style.border)
 				else
 					cell.bg:SetVertexColor(Theme.BG_INPUT[1], Theme.BG_INPUT[2], Theme.BG_INPUT[3], 0.85)
 					cell.border:SetColor(Theme.BORDER_SUBTLE)
