@@ -364,7 +364,7 @@ function NS:CreateShell()
 		GameTooltip:AddLine("Faction & Ruleset Filter", 1, 0.82, 0)
 		GameTooltip:AddLine(" ")
 		for _, s in ipairs(scopes) do
-			local prefix = (s.id == curID) and "|cff00d99b> |r" or "   "
+			local prefix = (s.id == curID) and string.format("|cff%s> |r", Theme.ACCENT_HEX) or "   "
 			GameTooltip:AddDoubleLine(prefix .. s.label, string.format("|cff99a5b8%d|r", s.count or 0))
 		end
 		if #scopes > 1 then

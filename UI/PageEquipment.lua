@@ -37,30 +37,38 @@ function Page:Create(parent)
 	NS:ApplySolidBG(card, Theme.BG_CARD)
 	NS:ApplyBorder(card, Theme.BORDER)
 
-	-- Character Column Header Bar
-	local headerBar = CreateFrame("Frame", nil, card)
-	headerBar:SetPoint("TOPLEFT", card, "TOPLEFT", 1, -1)
-	headerBar:SetPoint("TOPRIGHT", card, "TOPRIGHT", -1, -1)
-	headerBar:SetHeight(54)
-	NS:ApplySolidBG(headerBar, Theme.BG_HEADER)
+	-- Synced Horizontal Character Header Clip
+	local headerClip = CreateFrame("ScrollFrame", nil, card)
+	headerClip:SetPoint("TOPLEFT", card, "TOPLEFT", 1, -1)
+	headerClip:SetPoint("TOPRIGHT", card, "TOPRIGHT", -11, -1)
+	headerClip:SetHeight(54)
+	NS:ApplySolidBG(headerClip, Theme.BG_HEADER)
 
-	local hDiv = headerBar:CreateTexture(nil, "BORDER")
+	local headerBar = CreateFrame("Frame", nil, headerClip)
+	headerBar:SetSize(800, 54)
+	headerClip:SetScrollChild(headerBar)
+
+	local hDiv = card:CreateTexture(nil, "BORDER")
 	hDiv:SetTexture("Interface\\Buttons\\WHITE8x8")
 	hDiv:SetVertexColor(Theme.BORDER[1], Theme.BORDER[2], Theme.BORDER[3], Theme.BORDER[4])
-	hDiv:SetPoint("BOTTOMLEFT", headerBar, "BOTTOMLEFT", 0, 0)
-	hDiv:SetPoint("BOTTOMRIGHT", headerBar, "BOTTOMRIGHT", 0, 0)
+	hDiv:SetPoint("TOPLEFT", headerClip, "BOTTOMLEFT", 0, 0)
+	hDiv:SetPoint("TOPRIGHT", card, "TOPRIGHT", -1, -55)
 	hDiv:SetHeight(1)
 
 	local slotTitle = NS:CreateText(headerBar, 11, Theme.TEXT_DIM, "LEFT")
 	slotTitle:SetPoint("LEFT", headerBar, "LEFT", 12, 0)
 	slotTitle:SetText("SLOT")
 
+	f.headerClip = headerClip
 	f.headerBar = headerBar
 	f.charHeaders = {}
 
-	local scrollWrap = NS:CreateScrollContainer(card)
-	scrollWrap:SetPoint("TOPLEFT", headerBar, "BOTTOMLEFT", 0, -2)
+	local scrollWrap = NS:CreateScrollContainer(card, true)
+	scrollWrap:SetPoint("TOPLEFT", headerClip, "BOTTOMLEFT", 0, -2)
 	scrollWrap:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -2, 2)
+	scrollWrap.onHorizontalScroll = function(offset)
+		headerClip:SetHorizontalScroll(offset)
+	end
 	f.scrollWrap = scrollWrap
 	f.rows = {}
 
@@ -117,6 +125,9 @@ function Page:Refresh()
 		h:SetScript("OnClick", function() NS:InspectCharacter(char.guid, "containers") end)
 		h:Show()
 	end
+
+	local totalW = LABEL_W + (#chars * COL_W) + 12
+	f.headerBar:SetWidth(math.max(totalW, math.max(1, f.headerClip:GetWidth())))
 
 	-- Equipment Matrix Rows
 	local y = 0
@@ -209,7 +220,7 @@ function Page:Refresh()
 		y = y + ROW_H
 	end
 
-	f.scrollWrap:UpdateScroll(y + 8)
+	f.scrollWrap:UpdateScroll(y + 8, totalW)
 end
 
 -- Live refresh when uncached alt items finish loading from the server

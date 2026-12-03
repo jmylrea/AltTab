@@ -7,6 +7,20 @@ local sortKey = "level"
 local sortAsc = false
 local showZeroCurrencies = false
 
+local function SyncSortFromSettings()
+	if AltTabDB and AltTabDB.settings then
+		if AltTabDB.settings.sortKey then sortKey = AltTabDB.settings.sortKey end
+		if AltTabDB.settings.sortAsc ~= nil then sortAsc = AltTabDB.settings.sortAsc end
+	end
+end
+
+local function SaveSortToSettings()
+	if AltTabDB and AltTabDB.settings then
+		AltTabDB.settings.sortKey = sortKey
+		AltTabDB.settings.sortAsc = sortAsc
+	end
+end
+
 local COLUMNS = {
 	summary = {
 		{ key = "name",         label = "Character",  w = 155, align = "LEFT" },
@@ -100,6 +114,19 @@ local function GetRestedColorHex(pct, totalRest, maxRest, isFull)
 	end
 end
 
+local function GetFreeSlotColorHex(free)
+	free = tonumber(free) or 0
+	if free <= 4 then
+		return "|cffeb4f4f" -- Red (0-4 free)
+	elseif free <= 10 then
+		return "|cffff9b42" -- Orange (5-10 free)
+	elseif free <= 20 then
+		return "|cffffd740" -- Yellow (11-20 free)
+	else
+		return "|cff00d99b" -- Green (21+ free)
+	end
+end
+
 local function GetCellValue(char, key)
 	if key == "name" then
 		local dot = (char.faction == "Alliance") and "|cff4a90f2*|r " or "|cffe54747*|r "
@@ -147,8 +174,7 @@ local function GetCellValue(char, key)
 	elseif key == "bagFree" then
 		local free = char.bagFree or 0
 		local total = char.bagSlots or 0
-		local col = free <= 4 and "|cffeb4f4f" or "|cff00d99b"
-		return string.format("%s%d|r|cff666d7a / %d|r", col, free, total)
+		return string.format("%s%d|r|cff666d7a / %d|r", GetFreeSlotColorHex(free), free, total)
 	elseif key == "bankSlots" then
 		if not char.bankVisited then return "|cff555d6bNot visited|r" end
 		local lastBank = 12
@@ -170,8 +196,7 @@ local function GetCellValue(char, key)
 		if not char.bankVisited then return "|cff555d6b--|r" end
 		local free = char.bankFree or 0
 		local total = char.bankSlots or 0
-		local col = free <= 4 and "|cffeb4f4f" or "|cff00d99b"
-		return string.format("%s%d|r|cff666d7a / %d|r", col, free, total)
+		return string.format("%s%d|r|cff666d7a / %d|r", GetFreeSlotColorHex(free), free, total)
 	elseif key == "prof1" then
 		return FormatProf(char.professions and char.professions.prof1)
 	elseif key == "prof2" then
@@ -296,6 +321,7 @@ end
 function Page:Refresh()
 	local f = self.ui
 	if not f then return end
+	SyncSortFromSettings()
 
 	local alerts = NS:CollectAlerts()
 	local alertBtn = f.subButtons["alerts"]
@@ -392,11 +418,13 @@ function Page:Refresh()
 		hBtn1:SetPoint("TOPLEFT", f.headerRow, "TOPLEFT", hx, 0)
 		hBtn1:SetSize(nameColW, 30)
 		hBtn1.label:SetJustifyH("LEFT")
-		hBtn1.label:SetText("Character")
+		local arrow = (sortKey == "name") and (sortAsc and " ^" or " v") or ""
+		hBtn1.label:SetText("Character" .. arrow)
 		hBtn1.label:Show()
 		if hBtn1.icon then hBtn1.icon:Hide() end
 		hBtn1:SetScript("OnClick", function()
 			if sortKey == "name" then sortAsc = not sortAsc else sortKey = "name"; sortAsc = true end
+			SaveSortToSettings()
 			Page:Refresh()
 		end)
 		hBtn1:SetScript("OnEnter", nil)
@@ -440,7 +468,7 @@ function Page:Refresh()
 					GameTooltip:AddLine(entry.name, 0.0, 0.85, 0.61)
 				end
 				GameTooltip:AddLine(" ")
-				GameTooltip:AddDoubleLine("|cff00d99bAccount Total|r", "|cffffffff" .. BreakUpLargeNumbers(entry.total) .. "|r")
+				GameTooltip:AddDoubleLine(string.format("|cff%sAccount Total|r", Theme.ACCENT_HEX), "|cffffffff" .. BreakUpLargeNumbers(entry.total) .. "|r")
 				GameTooltip:Show()
 			end)
 			btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -535,7 +563,7 @@ function Page:Refresh()
 		totRow.nameFS:ClearAllPoints()
 		totRow.nameFS:SetPoint("LEFT", totRow, "LEFT", 8, 0)
 		totRow.nameFS:SetSize(nameColW, rowH)
-		totRow.nameFS:SetText("|cff00d99bTotal|r")
+		totRow.nameFS:SetText(string.format("|cff%sTotal|r", Theme.ACCENT_HEX))
 
 		local cx = 8 + nameColW + 6
 		for cIdx, entry in ipairs(visible) do
@@ -547,7 +575,7 @@ function Page:Refresh()
 			fs:ClearAllPoints()
 			fs:SetPoint("LEFT", totRow, "LEFT", cx, 0)
 			fs:SetSize(currColW, rowH)
-			fs:SetText(entry.total > 0 and ("|cff00d99b" .. BreakUpLargeNumbers(entry.total) .. "|r") or "|cff555d6b0|r")
+			fs:SetText(entry.total > 0 and string.format("|cff%s%s|r", Theme.ACCENT_HEX, BreakUpLargeNumbers(entry.total)) or "|cff555d6b0|r")
 			fs:Show()
 			cx = cx + currColW + 4
 		end
@@ -840,6 +868,7 @@ function Page:Refresh()
 				sortKey = col.key
 				sortAsc = (col.key == "name" or col.key == "zone")
 			end
+			SaveSortToSettings()
 			Page:Refresh()
 		end)
 		btn:Show()

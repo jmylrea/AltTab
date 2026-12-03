@@ -241,13 +241,15 @@ local function AddItemCountsToTooltip(tooltip, data)
 
 	if #lines == 0 and not hasRecipeStatus then return end
 
+	local accentHex = (NS.Theme and NS.Theme.ACCENT_HEX) or "ffd100"
+
 	if #lines > 0 then
 		tooltip:AddLine(" ")
 		for _, entry in ipairs(lines) do
 			tooltip:AddDoubleLine(entry.left, entry.right)
 		end
 		if #lines > 1 then
-			tooltip:AddDoubleLine("|cff00d99bTotal Owned|r", "|cffffffff" .. grandTotal .. "|r")
+			tooltip:AddDoubleLine(string.format("|cff%sTotal Owned|r", accentHex), "|cffffffff" .. grandTotal .. "|r")
 		end
 	end
 
@@ -256,7 +258,7 @@ local function AddItemCountsToTooltip(tooltip, data)
 		local reqLabel = (recipeInfo.reqSkill > 1)
 			and string.format("%s %d", recipeInfo.profession, recipeInfo.reqSkill)
 			or recipeInfo.profession
-		tooltip:AddLine(string.format("|cff00d99bRecipe Status|r |cff8892a4(%s)|r", reqLabel))
+		tooltip:AddLine(string.format("|cff%sRecipe Status|r |cff8892a4(%s)|r", accentHex, reqLabel))
 
 		if #canLearnNow > 0 then
 			tooltip:AddLine("|cff00d99bCan Learn Now:|r")

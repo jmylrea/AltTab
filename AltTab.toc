@@ -1,9 +1,9 @@
 ## Interface: 16001
-## Title: |cff00d99bAltTab|r
+## Title: |cffffd100AltTab|r
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
 ## Notes: Account-wide alt manager for World of Warcraft Forever
 ## Author: jmylrea
-## Version: 0.4.2
+## Version: 0.4.3
 ## SavedVariables: AltTabDB
 ## X-Curse-Project-ID: 1832291
 

@@ -1,7 +1,7 @@
 local addonName, NS = ...
 _G[addonName] = NS
 
-NS.Version = "0.4.2"
+NS.Version = "0.4.3"
 NS.Name = addonName
 NS.Pages = {}
 NS.Callbacks = {}
@@ -593,7 +593,8 @@ function NS:CollectAlerts()
 end
 
 function NS:Print(msg)
-	DEFAULT_CHAT_FRAME:AddMessage("|cff00d99bAltTab|r: " .. tostring(msg))
+	local hex = (NS.Theme and NS.Theme.ACCENT_HEX) or "ffd100"
+	DEFAULT_CHAT_FRAME:AddMessage(string.format("|cff%sAltTab|r: %s", hex, tostring(msg)))
 end
 
 -- Initialize SavedVariables
@@ -608,8 +609,8 @@ NS:RegisterEvent("ADDON_LOADED", function(_, loadedName)
 	if AltTabDB.settings.theme == nil then AltTabDB.settings.theme = "blizzard" end
 	if AltTabDB.settings.windowWidth == nil then AltTabDB.settings.windowWidth = 1040 end
 	if AltTabDB.settings.windowHeight == nil then AltTabDB.settings.windowHeight = 660 end
-	if AltTabDB.settings.legacyRestedRate == nil then AltTabDB.settings.legacyRestedRate = 1.0 end
-	if AltTabDB.settings.legacyRestedCap == nil then AltTabDB.settings.legacyRestedCap = 1.5 end
+	if AltTabDB.settings.sortKey == nil then AltTabDB.settings.sortKey = "level" end
+	if AltTabDB.settings.sortAsc == nil then AltTabDB.settings.sortAsc = false end
 	if NS.ApplyTheme then NS:ApplyTheme(AltTabDB.settings.theme) end
 	NS:Fire("DB_READY")
 end)
@@ -626,39 +627,6 @@ SlashCmdList["ALTTAB"] = function(msg)
 		AltTabDB.settings.showMinimap = not AltTabDB.settings.showMinimap
 		if NS.UpdateMinimapVisibility then NS:UpdateMinimapVisibility() end
 		NS:Print("Minimap icon " .. (AltTabDB.settings.showMinimap and "shown." or "hidden."))
-	elseif msg == "legacydebug" then
-		local found = {}
-		for k in pairs(_G) do
-			if type(k) == "string" and (k:lower():find("legacy") or k:lower():find("trait")) and (k:sub(1, 2) == "C_" or k:find("Frame")) then
-				table.insert(found, k)
-			end
-		end
-		table.sort(found)
-		NS:Print("Legacy/Trait globals: " .. (#found > 0 and table.concat(found, ", ") or "none"))
-		if C_Traits and C_Traits.GetConfigsByType and Enum and Enum.TraitConfigType then
-			for name, val in pairs(Enum.TraitConfigType) do
-				local ok, cfgs = pcall(C_Traits.GetConfigsByType, val)
-				if ok and cfgs and #cfgs > 0 then
-					NS:Print("TraitConfigType." .. name .. ": " .. #cfgs .. " configs")
-					if name == "Generic" then
-						for _, cid in ipairs(cfgs) do
-							local info = C_Traits.GetConfigInfo(cid)
-							if info and info.treeIDs then
-								for _, tid in ipairs(info.treeIDs) do
-									local clist = C_Traits.GetTreeCurrencyInfo and C_Traits.GetTreeCurrencyInfo(cid, tid, true)
-									if clist then
-										for _, cur in ipairs(clist) do
-											NS:Print(string.format("  cfg=%s tree=%s curID=%s qty=%s max=%s spent=%s",
-												tostring(cid), tostring(tid), tostring(cur.traitCurrencyID), tostring(cur.quantity), tostring(cur.maxQuantity), tostring(cur.spent)))
-										end
-									end
-								end
-							end
-						end
-					end
-				end
-			end
-		end
 	elseif msg:match("^search%s+") then
 		local query = msg:gsub("^search%s+", "")
 		NS:OpenToSearch(query)

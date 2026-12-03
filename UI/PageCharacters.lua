@@ -961,7 +961,7 @@ function Page:Refresh(arg)
 			local h = GetHeaderFS(f, hIdx)
 			h:ClearAllPoints()
 			h:SetPoint("TOPLEFT", f.scrollWrap.content, "TOPLEFT", 2, -y)
-			h:SetText("No talent data scanned yet. Log into this character (level 10+) and click Rescan.")
+			h:SetText("No talent data scanned yet. Log into this character (level 10+) to scan their talents.")
 			h:Show()
 			y = y + 28
 		else
@@ -1078,7 +1078,7 @@ function Page:Refresh(arg)
 			h2:ClearAllPoints()
 			h2:SetPoint("TOPLEFT", f.scrollWrap.content, "TOPLEFT", 2, -y)
 			h2:SetTextColor(Theme.TEXT_MUTED[1], Theme.TEXT_MUTED[2], Theme.TEXT_MUTED[3], 1)
-			h2:SetText("Open your Legacy window in-game and click Rescan (or run /alttab legacydebug to inspect Forever's API).")
+			h2:SetText("Log into this character once to scan their Legacy Talents automatically.")
 			h2:Show()
 			y = y + 28
 		else
