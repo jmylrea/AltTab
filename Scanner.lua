@@ -77,9 +77,61 @@ function NS:ScanCharacterInfo()
 	local zone = GetRealZoneText() or GetZoneText()
 	if zone and zone ~= "" then char.zone = zone end
 	char.subZone = GetSubZoneText() or char.subZone or ""
+	if type(GetBindLocation) == "function" then
+		local bind = GetBindLocation()
+		if bind and bind ~= "" then
+			char.bindLocation = bind
+		end
+	end
 	char.guildName = guildName
 	char.guildRank = guildRank
 	char.lastSeen = time()
+end
+
+function NS:ScanDurability(forceClearEmpty)
+	local char = EnsureChar()
+	if not char or type(GetInventoryItemDurability) ~= "function" then return false end
+
+	local totalCur, totalMax = 0, 0
+	local slotsWithDur = 0
+	local brokenCount = 0
+	local lowestPct = 100
+
+	for slot = 1, EQUIP_SLOTS do
+		if slot ~= 4 and slot ~= 19 then
+			local cur, max = GetInventoryItemDurability(slot)
+			if max and max > 0 then
+				cur = cur or 0
+				slotsWithDur = slotsWithDur + 1
+				totalCur = totalCur + cur
+				totalMax = totalMax + max
+				local slotPct = math.floor((cur / max) * 100 + 0.5)
+				if slotPct < lowestPct then lowestPct = slotPct end
+				if cur == 0 then brokenCount = brokenCount + 1 end
+				if char.equipment and char.equipment[slot] then
+					char.equipment[slot].durCur = cur
+					char.equipment[slot].durMax = max
+				end
+			elseif char.equipment and char.equipment[slot] then
+				char.equipment[slot].durCur = nil
+				char.equipment[slot].durMax = nil
+			end
+		end
+	end
+
+	local prevDur = char.durability
+	local prevBroken = char.brokenCount
+	if slotsWithDur > 0 and totalMax > 0 then
+		char.durability = math.floor((totalCur / totalMax) * 100 + 0.5)
+		char.lowestDurability = lowestPct
+		char.brokenCount = brokenCount
+	elseif forceClearEmpty then
+		char.durability = nil
+		char.lowestDurability = nil
+		char.brokenCount = 0
+	end
+
+	return (char.durability ~= prevDur) or (char.brokenCount ~= prevBroken)
 end
 
 function NS:ScanEquipment(forceClearEmpty)
@@ -100,12 +152,22 @@ function NS:ScanEquipment(forceClearEmpty)
 				itemLevel = C_Item.GetDetailedItemLevelInfo(link) or itemLevel
 			end
 			local icon = C_Item.GetItemIconByID(itemID or link) or (select(5, C_Item.GetItemInfoInstant(itemID or link)))
+			local durCur, durMax
+			if slot ~= 4 and slot ~= 19 and type(GetInventoryItemDurability) == "function" then
+				local c, m = GetInventoryItemDurability(slot)
+				if m and m > 0 then
+					durCur = c or 0
+					durMax = m
+				end
+			end
 			temp[slot] = {
 				id = itemID,
 				link = link,
 				ilvl = itemLevel or 0,
 				quality = quality or 1,
 				icon = icon,
+				durCur = durCur,
+				durMax = durMax,
 			}
 			if slot ~= 4 and slot ~= 19 and (itemLevel or 0) > 0 then
 				totalILvl = totalILvl + itemLevel
@@ -127,6 +189,7 @@ function NS:ScanEquipment(forceClearEmpty)
 			end
 		end
 	end
+	NS:ScanDurability(forceClearEmpty)
 end
 
 local function ScanSingleContainer(bagID)
@@ -603,6 +666,7 @@ function NS:ScanProfessionCooldowns()
 			char.knownRecipes[profKey] = known
 		end
 	end
+	NS:ScanDurability(forceClearEmpty)
 end
 
 function NS:ScanTalents()
@@ -892,10 +956,25 @@ function NS:ScanLegacyTalents()
 	end
 end
 
+local HEARTHSTONE_ITEM_ID = 6948
+
 local PROFESSION_COOLDOWN_ITEMS = {
 	[15846] = { name = "Salt Shaker",    profession = "Leatherworking" },
 	[17716] = { name = "Snowmaster 9000", profession = "Engineering" },
 }
+
+local function GetContainerSlotCooldownRemaining(bagID, slot, uptime)
+	local startTime, duration, enable = C_Container.GetContainerItemCooldown(bagID, slot)
+	if enable == 1 and startTime and startTime > 0 and duration and duration > 60 then
+		-- Handle WoW's 32-bit millisecond GetTime() wraparound when a multi-day cooldown spans a PC reboot
+		if startTime > uptime then
+			startTime = startTime - 4294967.296
+		end
+		local rem = (startTime + duration) - uptime
+		if rem > 0 then return rem end
+	end
+	return 0
+end
 
 function NS:ScanItemCooldowns()
 	local char = EnsureChar()
@@ -905,22 +984,31 @@ function NS:ScanItemCooldowns()
 	local now = time()
 	local uptime = GetTime()
 	local changed = false
+	local foundHearth = false
 
 	for bagID = 0, 5 do
 		local numSlots = C_Container.GetContainerNumSlots(bagID) or 0
 		for slot = 1, numSlots do
 			local info = C_Container.GetContainerItemInfo(bagID, slot)
-			local meta = info and info.itemID and PROFESSION_COOLDOWN_ITEMS[info.itemID]
-			if meta then
-				local startTime, duration, enable = C_Container.GetContainerItemCooldown(bagID, slot)
-				local remaining = 0
-				if enable == 1 and startTime and startTime > 0 and duration and duration > 60 then
-					-- Handle WoW's 32-bit millisecond GetTime() wraparound when a multi-day cooldown spans a PC reboot
-					if startTime > uptime then
-						startTime = startTime - 4294967.296
+			local itemID = info and info.itemID
+			if itemID == HEARTHSTONE_ITEM_ID then
+				foundHearth = true
+				local remaining = GetContainerSlotCooldownRemaining(bagID, slot, uptime)
+				local prevExp = char.hearthExpiresAt or 0
+				if remaining > 0 then
+					local newExp = now + math.floor(remaining)
+					if math.abs(prevExp - newExp) > 5 then
+						changed = true
 					end
-					remaining = (startTime + duration) - uptime
+					char.hearthExpiresAt = newExp
+				elseif prevExp > now then
+					char.hearthExpiresAt = 0
+					changed = true
 				end
+			end
+			local meta = itemID and PROFESSION_COOLDOWN_ITEMS[itemID]
+			if meta then
+				local remaining = GetContainerSlotCooldownRemaining(bagID, slot, uptime)
 				local prev = char.cooldowns[meta.name]
 				if remaining > 0 then
 					local newExp = now + math.floor(remaining)
@@ -930,7 +1018,7 @@ function NS:ScanItemCooldowns()
 					char.cooldowns[meta.name] = {
 						name = meta.name,
 						profession = meta.profession,
-						itemID = info.itemID,
+						itemID = itemID,
 						expiresAt = newExp,
 					}
 				elseif prev and (prev.expiresAt or 0) > now then
@@ -939,6 +1027,10 @@ function NS:ScanItemCooldowns()
 				end
 			end
 		end
+	end
+	if not foundHearth and (char.hearthExpiresAt or 0) > now then
+		char.hearthExpiresAt = 0
+		changed = true
 	end
 	return changed
 end
@@ -1055,6 +1147,7 @@ local function RestorePlayedChatMsg()
 			ChatFrame1:RegisterEvent("TIME_PLAYED_MSG")
 		end
 	end
+	NS:ScanDurability(forceClearEmpty)
 end
 
 local function RequestTimePlayedSilent()
@@ -1108,6 +1201,15 @@ NS:RegisterEvent("PLAYER_MONEY", ScheduleCharInfo)
 NS:RegisterEvent("PLAYER_XP_UPDATE", ScheduleCharInfo)
 NS:RegisterEvent("ZONE_CHANGED_NEW_AREA", ScheduleCharInfo)
 NS:RegisterEvent("PLAYER_GUILD_UPDATE", ScheduleCharInfo)
+NS:RegisterEvent("HEARTHSTONE_BOUND", ScheduleCharInfo)
+NS:RegisterEvent("CONFIRM_BINDER", ScheduleCharInfo)
+
+NS:RegisterEvent("UPDATE_INVENTORY_DURABILITY", function()
+	ScheduleScan("durability", 0.3, function()
+		NS:ScanDurability(false)
+		NS:Fire("DATA_UPDATED")
+	end)
+end)
 
 NS:RegisterEvent("PLAYER_LEVEL_UP", function()
 	ScheduleScan("levelUp", 0.5, function()

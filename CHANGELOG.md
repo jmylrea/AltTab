@@ -1,10 +1,10 @@
-## v0.4.3
+## v0.5.0
 
 ### New & Improved
-- **Persisted Overview Sort:** Your chosen **Overview** sort column and sort direction now save automatically across `/reload` and sessions.
-- **Horizontal Scrolling on Equipment & Reputations:** Added synced horizontal scrolling to both **Equipment** and **Reputations** so 10+ character rosters scroll smoothly without clipping.
-- **Free Bag & Bank Slot Color Tiers:** Color-coded `Free Bags` and `Free Bank` on **Overview → Bags & Bank** using progression tiers (`0–4` Red, `5–10` Orange, `11–20` Yellow, `21+` Green).
-- **Clickable Lockout Headers:** Clicking a character header on the **Lockouts** page now jumps directly to that character's detail view.
+- **Hearthstone Tracking:** Overview Summary and character tooltips now display each alt's Hearthstone bind location alongside active Hearthstone cooldown timers.
+- **Equipment Durability & Repair Alerts:** Added color-coded gear durability tracking on Overview Summary, per-slot saved durability tooltips and broken-item indicators on the Equipment matrix, and automatic `[REPAIR]` alerts when an alt's gear is broken or low.
+- **Character Selector Tooltips:** Hovering character pills on the Characters page now shows location, Hearthstone status, and durability at a glance.
 
 ### Bug Fixes
-- **Theme Accent Polish & Cleanup:** Unified structural accent colors so **Blizzard Default** consistently uses WoW gold and **Modern Dark** uses emerald across tooltips, chat messages, and totals, and cleaned up legacy empty-state prompts.
+- **Overview Column Sorting:** Fixed sorting across `Mail`, `Quests`, `Lockouts`, `Professions`, `Rested`, `Bank`, and `Guild` columns on all Overview sub-tabs.
+- **Active Lockout Counts:** `Overview -> Activity` now excludes expired raid and dungeon lockouts so counts match the Lockouts tab.

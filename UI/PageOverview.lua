@@ -23,13 +23,15 @@ end
 
 local COLUMNS = {
 	summary = {
-		{ key = "name",         label = "Character",  w = 155, align = "LEFT" },
-		{ key = "level",        label = "Lvl",        w = 42,  align = "CENTER" },
-		{ key = "avgItemLevel", label = "iLvl",       w = 48,  align = "CENTER" },
-		{ key = "restXP",       label = "Rested",     w = 56,  align = "CENTER" },
-		{ key = "money",        label = "Gold",       w = 115, align = "RIGHT" },
-		{ key = "zone",         label = "Location",   w = 132, align = "LEFT" },
-		{ key = "lastSeen",     label = "Last Seen",  w = 68,  align = "RIGHT" },
+		{ key = "name",         label = "Character",  w = 150, align = "LEFT" },
+		{ key = "level",        label = "Lvl",        w = 40,  align = "CENTER" },
+		{ key = "avgItemLevel", label = "iLvl",       w = 44,  align = "CENTER" },
+		{ key = "durability",   label = "Dur",        w = 46,  align = "CENTER" },
+		{ key = "restXP",       label = "Rested",     w = 54,  align = "CENTER" },
+		{ key = "money",        label = "Gold",       w = 112, align = "RIGHT" },
+		{ key = "zone",         label = "Location",   w = 122, align = "LEFT" },
+		{ key = "bindLocation", label = "Hearth",     w = 112, align = "LEFT" },
+		{ key = "lastSeen",     label = "Last Seen",  w = 66,  align = "RIGHT" },
 	},
 	bags = {
 		{ key = "name",      label = "Character",  w = 155, align = "LEFT" },
@@ -141,6 +143,14 @@ local function GetCellValue(char, key)
 		return string.format("|cffffffff%.1f|r", lvl + frac)
 	elseif key == "avgItemLevel" then
 		return (char.avgItemLevel and char.avgItemLevel > 0) and string.format("|cffffd740%.1f|r", char.avgItemLevel) or "|cff555d6b--|r"
+	elseif key == "durability" then
+		if char.durability == nil then
+			return "|cff555d6b--|r"
+		end
+		local broken = char.brokenCount or 0
+		local col = NS:GetDurabilityColorHex(char.durability, broken)
+		local warn = (broken > 0) and "!" or ""
+		return string.format("%s%d%%%s|r", col, char.durability, warn)
 	elseif key == "restXP" then
 		local maxLevel = (GetMaxLevelForPlayerExpansion and GetMaxLevelForPlayerExpansion()) or 60
 		if (char.level or 1) >= maxLevel then
@@ -154,6 +164,15 @@ local function GetCellValue(char, key)
 		return NS:FormatMoney(char.money)
 	elseif key == "zone" then
 		return (char.zone and char.zone ~= "") and char.zone or "|cff555d6b--|r"
+	elseif key == "bindLocation" then
+		if not char.bindLocation or char.bindLocation == "" then
+			return "|cff555d6b--|r"
+		end
+		local rem = (char.hearthExpiresAt or 0) - time()
+		if rem > 0 then
+			return char.bindLocation .. " |cffffd740[CD]|r"
+		end
+		return char.bindLocation
 	elseif key == "lastSeen" then
 		if char.guid == NS:GetCurrentGUID() then
 			return "|cff00d99bOnline|r"
@@ -214,7 +233,7 @@ local function GetCellValue(char, key)
 		local n = char.quests and #char.quests or 0
 		return tostring(n)
 	elseif key == "lockouts" then
-		local n = char.lockouts and #char.lockouts or 0
+		local n = NS:GetActiveLockoutCount(char)
 		return n > 0 and ("|cffffd740" .. n .. "|r") or "|cff555d6b0|r"
 	elseif key == "played" then
 		return NS:FormatDuration(char.played)
@@ -297,7 +316,6 @@ function Page:Create(parent)
 	f.alertRows = {}
 	f.cdRows = {}
 	f.currRows = {}
-	f.currHeaders = {}
 
 	f.emptyAlerts = NS:CreateText(card, 12, Theme.TEXT_MUTED, "CENTER")
 	f.emptyAlerts:SetPoint("CENTER")
@@ -352,7 +370,6 @@ function Page:Refresh()
 		for _, r in ipairs(f.alertRows) do r:Hide() end
 		for _, r in ipairs(f.cdRows) do r:Hide() end
 		for _, r in ipairs(f.currRows) do r:Hide() end
-		for _, h in ipairs(f.currHeaders) do h:Hide() end
 		f.emptyAlerts:Hide()
 		f.emptyCooldowns:Hide()
 		f.headerClip:Show()
@@ -603,7 +620,6 @@ function Page:Refresh()
 		for _, r in ipairs(f.rows) do r:Hide() end
 		for _, r in ipairs(f.alertRows) do r:Hide() end
 		for _, r in ipairs(f.currRows) do r:Hide() end
-		for _, h in ipairs(f.currHeaders) do h:Hide() end
 		f.emptyAlerts:Hide()
 		f.emptyCurrencies:Hide()
 		f.headerClip:Show()
@@ -744,7 +760,6 @@ function Page:Refresh()
 		for _, r in ipairs(f.rows) do r:Hide() end
 		for _, r in ipairs(f.cdRows) do r:Hide() end
 		for _, r in ipairs(f.currRows) do r:Hide() end
-		for _, h in ipairs(f.currHeaders) do h:Hide() end
 		f.emptyCooldowns:Hide()
 		f.emptyCurrencies:Hide()
 		f.headerClip:Hide()
@@ -809,7 +824,11 @@ function Page:Refresh()
 				self.bg:SetVertexColor(Theme.BG_ROW_ALT[1], Theme.BG_ROW_ALT[2], Theme.BG_ROW_ALT[3], baseAlpha)
 			end)
 			row:SetScript("OnClick", function()
-				NS:InspectCharacter(al.char.guid, al.targetSubTab or "containers")
+				if al.targetPage then
+					NS:SelectPage(al.targetPage)
+				else
+					NS:InspectCharacter(al.char.guid, al.targetSubTab or "containers")
+				end
 			end)
 
 			row:Show()
@@ -831,7 +850,6 @@ function Page:Refresh()
 	for _, r in ipairs(f.alertRows) do r:Hide() end
 	for _, r in ipairs(f.cdRows) do r:Hide() end
 	for _, r in ipairs(f.currRows) do r:Hide() end
-	for _, h in ipairs(f.currHeaders) do h:Hide() end
 	f.headerClip:Show()
 	f.scrollWrap:ClearAllPoints()
 	f.scrollWrap:SetPoint("TOPLEFT", f.headerClip, "BOTTOMLEFT", 0, -2)
@@ -866,7 +884,7 @@ function Page:Refresh()
 				sortAsc = not sortAsc
 			else
 				sortKey = col.key
-				sortAsc = (col.key == "name" or col.key == "zone")
+				sortAsc = (col.key == "name" or col.key == "zone" or col.key == "bindLocation" or col.key == "guildName" or col.key == "durability")
 			end
 			SaveSortToSettings()
 			Page:Refresh()
@@ -906,7 +924,18 @@ function Page:Refresh()
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			GameTooltip:AddDoubleLine(NS:ColorizeClass(char.name, char.classFile), string.format("Level %d %s", char.level or 1, char.className or ""))
 			if char.zone and char.zone ~= "" then
-				GameTooltip:AddLine("Location: " .. char.zone, 0.75, 0.80, 0.86)
+				GameTooltip:AddDoubleLine("Location:", char.zone, 0.65, 0.70, 0.78, 0.90, 0.93, 0.97)
+			end
+			if char.bindLocation and char.bindLocation ~= "" then
+				local hRem = (char.hearthExpiresAt or 0) - time()
+				local cdNote = (hRem > 0) and (" |cffffd740(" .. NS:FormatDuration(hRem) .. ")|r") or " |cff00d99b(Ready)|r"
+				GameTooltip:AddDoubleLine("Hearthstone:", "|cffffffff" .. char.bindLocation .. "|r" .. cdNote, 0.65, 0.70, 0.78, 1, 1, 1)
+			end
+			if char.durability ~= nil then
+				local broken = char.brokenCount or 0
+				local dCol = NS:GetDurabilityColorHex(char.durability, broken)
+				local brokenNote = (broken > 0) and string.format(" |cffeb4f4f(%d broken!)|r", broken) or ""
+				GameTooltip:AddDoubleLine("Durability:", string.format("%s%d%%|r%s", dCol, char.durability, brokenNote), 0.65, 0.70, 0.78, 1, 1, 1)
 			end
 			if maxRest > 0 then
 				local rCol = GetRestedColorHex(pct, totalRest, maxRest, isFull)

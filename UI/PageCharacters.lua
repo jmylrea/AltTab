@@ -519,7 +519,9 @@ local function GetHeaderFS(f, idx)
 	if not f.headerPool[idx] then
 		f.headerPool[idx] = NS:CreateText(f.scrollWrap.content, 12, Theme.ACCENT, "LEFT")
 	end
-	return f.headerPool[idx]
+	local fs = f.headerPool[idx]
+	fs:SetTextColor(Theme.ACCENT[1], Theme.ACCENT[2], Theme.ACCENT[3], Theme.ACCENT[4] or 1)
+	return fs
 end
 
 local function GetSlotBtn(f, idx)
@@ -668,8 +670,35 @@ function Page:Refresh(arg)
 			btn.line1:SetPoint("TOP", btn, "TOP", 0, -5)
 			btn.line2 = NS:CreateText(btn, 10, Theme.TEXT_PRIMARY, "CENTER")
 			btn.line2:SetPoint("BOTTOM", btn, "BOTTOM", 0, 5)
+			btn:HookScript("OnEnter", function(self)
+				local ch = self.charData
+				if not ch then return end
+				GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+				GameTooltip:AddDoubleLine(NS:ColorizeClass(ch.name, ch.classFile), string.format("Level %d %s", ch.level or 1, ch.className or ""))
+				if ch.zone and ch.zone ~= "" then
+					GameTooltip:AddDoubleLine("Location:", ch.zone, 0.65, 0.70, 0.78, 0.90, 0.93, 0.97)
+				end
+				if ch.bindLocation and ch.bindLocation ~= "" then
+					local hRem = (ch.hearthExpiresAt or 0) - time()
+					local cdNote = (hRem > 0) and (" |cffffd740(" .. NS:FormatDuration(hRem) .. ")|r") or " |cff00d99b(Ready)|r"
+					GameTooltip:AddDoubleLine("Hearthstone:", "|cffffffff" .. ch.bindLocation .. "|r" .. cdNote, 0.65, 0.70, 0.78, 1, 1, 1)
+				end
+				if ch.durability ~= nil then
+					local broken = ch.brokenCount or 0
+					local dCol = NS:GetDurabilityColorHex(ch.durability, broken)
+					local brokenNote = (broken > 0) and string.format(" |cffeb4f4f(%d broken!)|r", broken) or ""
+					GameTooltip:AddDoubleLine("Durability:", string.format("%s%d%%|r%s", dCol, ch.durability, brokenNote), 0.65, 0.70, 0.78, 1, 1, 1)
+				end
+				if ch.guid ~= NS:GetCurrentGUID() then
+					GameTooltip:AddLine(" ")
+					GameTooltip:AddLine("Right-click to remove character", 0.60, 0.65, 0.72)
+				end
+				GameTooltip:Show()
+			end)
+			btn:HookScript("OnLeave", function() GameTooltip:Hide() end)
 			f.charButtons[i] = btn
 		end
+		btn.charData = c
 		btn:ClearAllPoints()
 		btn:SetPoint("LEFT", f.charStrip, "LEFT", cx, 0)
 
@@ -1224,7 +1253,8 @@ function Page:Refresh(arg)
 				local moneyStr = (m.money and m.money > 0) and ("  " .. NS:FormatMoney(m.money)) or ""
 				local attStr = (m.attachments and #m.attachments > 0) and ("  |cff00d99b[" .. #m.attachments .. " items]|r") or ""
 				r.left:SetText(string.format("%s |cff666d7afrom %s|r%s%s", m.subject, m.sender, moneyStr, attStr))
-				r.right:SetText("Expires: " .. NS:FormatDuration((m.expiresAt or 0) - time()))
+				local rem = (m.expiresAt or 0) - time()
+				r.right:SetText(rem > 0 and ("Expires: " .. NS:FormatDuration(rem)) or "|cffeb4f4fExpired|r")
 				local firstAtt = m.attachments and m.attachments[1]
 				if firstAtt then
 					r:SetScript("OnEnter", function(self)

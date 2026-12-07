@@ -507,14 +507,6 @@ NS:On("DATA_UPDATED", function()
 	end
 end)
 
-function NS:SyncTooltipButton()
-	if mainFrame and mainFrame.ttBtn and AltTabDB and AltTabDB.settings then
-		local on = AltTabDB.settings.showTooltips ~= false
-		mainFrame.ttBtn.label:SetText(on and "Tooltips: ON" or "Tooltips: OFF")
-		mainFrame.ttBtn:SetActive(on)
-	end
-end
-
 function NS:ResetWindowLayout()
 	if AltTabDB and AltTabDB.settings then
 		AltTabDB.settings.windowWidth = 1040

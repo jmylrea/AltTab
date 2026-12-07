@@ -160,7 +160,6 @@ function Page:Create(parent)
 		"Enabled", 110,
 		function()
 			AltTabDB.settings.showTooltips = not AltTabDB.settings.showTooltips
-			if NS.SyncTooltipButton then NS:SyncTooltipButton() end
 			Page:Refresh()
 		end
 	)

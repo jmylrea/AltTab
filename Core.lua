@@ -1,7 +1,7 @@
 local addonName, NS = ...
 _G[addonName] = NS
 
-NS.Version = "0.4.3"
+NS.Version = "0.5.0"
 NS.Name = addonName
 NS.Pages = {}
 NS.Callbacks = {}
@@ -315,22 +315,110 @@ function NS:GetItemIDFromLink(link)
 	return id and tonumber(id) or nil
 end
 
+function NS:GetDurabilityColorHex(pct, brokenCount)
+	if (brokenCount or 0) > 0 or (tonumber(pct) or 0) <= 24 then
+		return "|cffeb4f4f" -- Red (0-24% or broken item)
+	elseif (tonumber(pct) or 0) <= 49 then
+		return "|cffff9b42" -- Orange (25-49%)
+	elseif (tonumber(pct) or 0) <= 79 then
+		return "|cffffd740" -- Yellow (50-79%)
+	else
+		return "|cff00d99b" -- Emerald Green (80-100%)
+	end
+end
+
+function NS:GetActiveLockoutCount(char, now)
+	if not char or not char.lockouts then return 0 end
+	now = now or time()
+	local count = 0
+	for _, lock in ipairs(char.lockouts) do
+		if ((lock.expiresAt or 0) - now) > 0 then
+			count = count + 1
+		end
+	end
+	return count
+end
+
+local function GetCharacterSortValue(char, sortKey, now, curGUID, maxLevel)
+	if sortKey == "name" then
+		return char.name or ""
+	elseif sortKey == "level" then
+		local lvl = char.level or 1
+		if lvl >= maxLevel then return lvl end
+		local frac = math.min(0.9999, (char.xp or 0) / math.max(1, char.xpMax or 1))
+		return lvl + frac
+	elseif sortKey == "avgItemLevel" then
+		return (char.avgItemLevel and char.avgItemLevel > 0) and char.avgItemLevel or nil
+	elseif sortKey == "durability" then
+		if char.durability == nil then return nil end
+		return (char.durability or 0) - (((char.brokenCount or 0) > 0) and 1000 or 0)
+	elseif sortKey == "restXP" then
+		if (char.level or 1) >= maxLevel then return nil end
+		local _, totalRest = NS:GetCharacterRestedInfo(char)
+		return (totalRest or 0) / math.max(1, char.xpMax or 1)
+	elseif sortKey == "money" then
+		return char.money or 0
+	elseif sortKey == "zone" then
+		return (char.zone and char.zone ~= "") and char.zone or nil
+	elseif sortKey == "bindLocation" then
+		return (char.bindLocation and char.bindLocation ~= "") and char.bindLocation or nil
+	elseif sortKey == "lastSeen" then
+		if char.guid == curGUID then return now + 1 end
+		return (char.lastSeen and char.lastSeen > 0) and char.lastSeen or nil
+	elseif sortKey == "bagSlots" then
+		return char.bagSlots or 0
+	elseif sortKey == "bagFree" then
+		return char.bagFree or 0
+	elseif sortKey == "bankSlots" then
+		return char.bankVisited and (char.bankSlots or 0) or nil
+	elseif sortKey == "bankFree" then
+		return char.bankVisited and (char.bankFree or 0) or nil
+	elseif sortKey == "prof1" or sortKey == "prof2" then
+		local p = char.professions and char.professions[sortKey]
+		if not p or not p.name then return nil end
+		return p.rank or 0
+	elseif sortKey == "cooking" or sortKey == "firstAid" or sortKey == "fishing" then
+		local p = char.professions and char.professions[sortKey]
+		if not p or not p.rank or p.rank == 0 then return nil end
+		return p.rank
+	elseif sortKey == "mails" then
+		return char.mails and #char.mails or 0
+	elseif sortKey == "quests" then
+		return char.quests and #char.quests or 0
+	elseif sortKey == "lockouts" then
+		return NS:GetActiveLockoutCount(char, now)
+	elseif sortKey == "played" then
+		return (char.played and char.played > 0) and char.played or nil
+	elseif sortKey == "guildName" then
+		return (char.guildName and char.guildName ~= "") and char.guildName or nil
+	end
+
+	local v = char[sortKey]
+	if type(v) == "number" or type(v) == "string" then return v end
+	if type(v) == "boolean" then return v and 1 or 0 end
+	return nil
+end
+
 function NS:GetSortedCharacters(sortKey, ascending, includeAll)
 	local list = {}
 	if not AltTabDB or not AltTabDB.characters then return list end
-	for guid, data in pairs(AltTabDB.characters) do
+	for _, data in pairs(AltTabDB.characters) do
 		if data.name and data.name ~= "Unknown" and (includeAll or NS:MatchesActiveScope(data)) then
 			table.insert(list, data)
 		end
 	end
 	sortKey = sortKey or "name"
+	local now = time()
+	local curGUID = NS:GetCurrentGUID()
+	local maxLevel = (GetMaxLevelForPlayerExpansion and GetMaxLevelForPlayerExpansion()) or 60
+	local sortVals = {}
+	for i = 1, #list do
+		local c = list[i]
+		sortVals[c] = GetCharacterSortValue(c, sortKey, now, curGUID, maxLevel)
+	end
 	table.sort(list, function(a, b)
-		local va = a[sortKey]
-		local vb = b[sortKey]
-		if sortKey == "level" then
-			va = (a.level or 1) + ((a.xp or 0) / math.max(1, a.xpMax or 1))
-			vb = (b.level or 1) + ((b.xp or 0) / math.max(1, b.xpMax or 1))
-		end
+		local va = sortVals[a]
+		local vb = sortVals[b]
 		if va == vb then
 			return (a.name or "") < (b.name or "")
 		end
@@ -560,7 +648,27 @@ function NS:CollectAlerts()
 			})
 		end
 
-		-- 5. Rested XP alerts (below max level)
+		-- 6. Broken or low equipment durability
+		local broken = char.brokenCount or 0
+		if broken > 0 then
+			table.insert(alerts, {
+				severity = 1,
+				tag = "REPAIR",
+				char = char,
+				message = string.format("%d equipped %s broken (0%%) — %d%% overall durability", broken, broken == 1 and "item is" or "items are", char.durability or 0),
+				targetPage = "equipment",
+			})
+		elseif char.durability ~= nil and char.durability <= 30 then
+			table.insert(alerts, {
+				severity = 2,
+				tag = "REPAIR",
+				char = char,
+				message = string.format("Equipped gear durability is low (%d%%) — repair soon", char.durability),
+				targetPage = "equipment",
+			})
+		end
+
+		-- 7. Rested XP alerts (below max level)
 		if (char.level or 1) < maxLevel then
 			local pct, _, maxRest, _, _, isFull = NS:GetCharacterRestedInfo(char)
 			if maxRest > 0 and isFull then

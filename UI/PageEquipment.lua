@@ -117,8 +117,16 @@ function Page:Refresh()
 			GameTooltip:AddLine(NS:ColorizeClass(char.name, char.classFile))
 			GameTooltip:AddLine(string.format("Level %d %s %s", char.level or 1, char.raceName or "", char.className or ""), 0.85, 0.88, 0.92)
 			if char.avgItemLevel and char.avgItemLevel > 0 then
-				GameTooltip:AddLine(string.format("Avg iLvl: %.1f", char.avgItemLevel), 1, 0.84, 0.25)
+				GameTooltip:AddDoubleLine("Avg iLvl:", string.format("%.1f", char.avgItemLevel), 0.65, 0.70, 0.78, 1, 0.84, 0.25)
 			end
+			if char.durability ~= nil then
+				local broken = char.brokenCount or 0
+				local dCol = NS:GetDurabilityColorHex(char.durability, broken)
+				local brokenNote = (broken > 0) and string.format(" |cffeb4f4f(%d broken!)|r", broken) or ""
+				GameTooltip:AddDoubleLine("Durability:", string.format("%s%d%%|r%s", dCol, char.durability, brokenNote), 0.65, 0.70, 0.78, 1, 1, 1)
+			end
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine("Click to inspect character", 0.60, 0.65, 0.72)
 			GameTooltip:Show()
 		end)
 		h:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -162,6 +170,10 @@ function Page:Refresh()
 				btn.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 				btn.ilvl = NS:CreateText(btn, 9, Theme.TEXT_PRIMARY, "RIGHT")
 				btn.ilvl:SetPoint("BOTTOMRIGHT", -2, 2)
+				btn.brokenTag = NS:CreateText(btn, 10, Theme.DANGER, "LEFT")
+				btn.brokenTag:SetPoint("TOPLEFT", 3, -2)
+				btn.brokenTag:SetText("!")
+				btn.brokenTag:Hide()
 
 				btn:SetScript("OnEnter", function(self)
 					if not self.itemLink and not self.itemID then return end
@@ -170,6 +182,14 @@ function Page:Refresh()
 						GameTooltip:SetHyperlink(self.itemLink)
 					else
 						GameTooltip:SetHyperlink("item:" .. self.itemID .. ":0:0:0:0:0:0:0")
+					end
+					if self.durMax and self.durMax > 0 then
+						local cur = self.durCur or 0
+						local pct = math.floor((cur / self.durMax) * 100 + 0.5)
+						local col = NS:GetDurabilityColorHex(pct, (cur == 0) and 1 or 0)
+						local stateStr = (cur == 0) and " |cffeb4f4f(BROKEN)|r" or ""
+						GameTooltip:AddLine(" ")
+						GameTooltip:AddDoubleLine("Saved Durability:", string.format("%s%d / %d (%d%%)|r%s", col, cur, self.durMax, pct, stateStr), 0.75, 0.80, 0.86, 1, 1, 1)
 					end
 					GameTooltip:Show()
 				end)
@@ -188,6 +208,9 @@ function Page:Refresh()
 			if item and (item.link or item.id) then
 				btn.itemID = item.id
 				btn.itemLink = item.link
+				btn.durCur = item.durCur
+				btn.durMax = item.durMax
+				local isBroken = item.durMax and item.durMax > 0 and (item.durCur or 0) == 0
 				local tex = item.icon or C_Item.GetItemIconByID(item.id or item.link) or select(5, C_Item.GetItemInfoInstant(item.id or item.link))
 				btn.icon:SetTexture(tex or ("Interface\\PaperDoll\\UI-PaperDoll-Slot-" .. slotInfo.icon))
 				btn.icon:SetAlpha(1)
@@ -196,15 +219,27 @@ function Page:Refresh()
 				q = q or item.quality or 1
 				ilvl = (item.link and C_Item.GetDetailedItemLevelInfo and C_Item.GetDetailedItemLevelInfo(item.link)) or ilvl or item.ilvl or 0
 				btn.ilvl:SetText(ilvl > 0 and tostring(ilvl) or "")
-				if q >= 2 then
-					local r, g, b = C_Item.GetItemQualityColor(q)
-					btn.border:SetColor({ r, g, b, 0.9 })
+				if isBroken then
+					btn.bg:SetVertexColor(0.36, 0.06, 0.06, 0.85)
+					btn.border:SetColor(Theme.DANGER)
+					btn.brokenTag:Show()
 				else
-					btn.border:SetColor(Theme.BORDER)
+					btn.bg:SetVertexColor(Theme.BG_INPUT[1], Theme.BG_INPUT[2], Theme.BG_INPUT[3], Theme.BG_INPUT[4])
+					btn.brokenTag:Hide()
+					if q >= 2 then
+						local r, g, b = C_Item.GetItemQualityColor(q)
+						btn.border:SetColor({ r, g, b, 0.9 })
+					else
+						btn.border:SetColor(Theme.BORDER)
+					end
 				end
 			else
 				btn.itemID = nil
 				btn.itemLink = nil
+				btn.durCur = nil
+				btn.durMax = nil
+				btn.bg:SetVertexColor(Theme.BG_INPUT[1], Theme.BG_INPUT[2], Theme.BG_INPUT[3], Theme.BG_INPUT[4])
+				btn.brokenTag:Hide()
 				btn.icon:SetTexture("Interface\\PaperDoll\\UI-PaperDoll-Slot-" .. slotInfo.icon)
 				btn.icon:SetAlpha(0.28)
 				btn.ilvl:SetText("")
