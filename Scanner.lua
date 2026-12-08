@@ -23,9 +23,11 @@ local function EnsureChar()
 			professions = {},
 			reputations = {},
 			mails = {},
+			auctions = {},
 			quests = {},
 			lockouts = {},
 			knownRecipes = {},
+			skillUpRecipes = {},
 			skills = {},
 			currencies = {},
 			milestones = {},
@@ -71,6 +73,7 @@ function NS:ScanCharacterInfo()
 
 	local money = GetMoney()
 	if money ~= nil then
+		NS:RecordSessionMoney(money)
 		char.money = money
 	end
 
@@ -487,15 +490,53 @@ function NS:ScanReputations()
 	end
 end
 
+local function ExtractAuctionSubjectItem(subject)
+	if type(subject) ~= "string" or subject == "" then return nil end
+	local patterns = {}
+	for _, globalFmt in ipairs({ AUCTION_SOLD_MAIL_SUBJECT, AUCTION_EXPIRED_MAIL_SUBJECT, AUCTION_REMOVED_MAIL_SUBJECT }) do
+		if type(globalFmt) == "string" and globalFmt:find("%%s") then
+			local escaped = globalFmt:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%%%s", "(.+)")
+			table.insert(patterns, "^" .. escaped .. "$")
+		end
+	end
+	table.insert(patterns, "^Auction successful:%s*(.+)$")
+	table.insert(patterns, "^Auction expired:%s*(.+)$")
+	table.insert(patterns, "^Auction cancelled:%s*(.+)$")
+	table.insert(patterns, "^Auction canceled:%s*(.+)$")
+
+	for _, pat in ipairs(patterns) do
+		local itemPart = subject:match(pat)
+		if itemPart and itemPart ~= "" then
+			-- Strip trailing stack suffix like " (20)" if present
+			itemPart = itemPart:gsub("%s*%(%d+%)$", ""):gsub("^%s+", ""):gsub("%s+$", "")
+			return itemPart:lower()
+		end
+	end
+	return nil
+end
+
 function NS:ScanMail()
 	local char = EnsureChar()
 	if not char then return end
+
+	local now = time()
+	local lastReconciled = math.max(char.auctionsLastChecked or 0, char.auctionsReconciledAt or 0)
+	local finishedAuctionNames = {}
 
 	local mails = {}
 	local num = GetInboxNumItems() or 0
 	for i = 1, num do
 		local _, _, sender, subject, money, _, daysLeft, hasItem, _, wasReturned = GetInboxHeaderInfo(i)
-		local expiresAt = time() + math.floor((daysLeft or 0) * 86400)
+		local expiresAt = now + math.floor((daysLeft or 0) * 86400)
+		-- Standard AH mail starts with a 30-day expiry; estimate arrival timestamp
+		local arrivedAt = expiresAt - (30 * 86400)
+		if arrivedAt > (lastReconciled + 2) then
+			local ahItemLower = ExtractAuctionSubjectItem(subject)
+			if ahItemLower then
+				table.insert(finishedAuctionNames, ahItemLower)
+			end
+		end
+
 		local attachments = {}
 		if hasItem and hasItem > 0 then
 			for a = 1, ATTACHMENTS_MAX_RECEIVE or 12 do
@@ -522,7 +563,110 @@ function NS:ScanMail()
 		})
 	end
 	char.mails = mails
-	char.mailLastChecked = time()
+	char.mailLastChecked = now
+
+	-- Reconcile offline posted auctions that expired, sold, or were cancelled since the last AH scan
+	if char.auctions and #char.auctions > 0 then
+		local kept = {}
+		for _, auc in ipairs(char.auctions) do
+			if not auc.expiresAt or auc.expiresAt > now then
+				table.insert(kept, auc)
+			end
+		end
+		for _, finishedLower in ipairs(finishedAuctionNames) do
+			for idx, auc in ipairs(kept) do
+				local aName = (auc.name or (auc.id and C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(auc.id)) or ""):lower()
+				if aName ~= "" and aName == finishedLower then
+					table.remove(kept, idx)
+					break
+				end
+			end
+		end
+		char.auctions = kept
+		char.auctionsReconciledAt = now
+	end
+end
+
+local AH_BAND_MAX_SECONDS = {
+	[0] = 1800,   -- Short (< 30m)
+	[1] = 7200,   -- Medium (30m - 2h)
+	[2] = 43200,  -- Long (2h - 12h)
+	[3] = 172800, -- Very Long (12h - 48h)
+	[4] = 172800, -- Classic 4-based Very Long
+}
+
+function NS:ScanAuctions()
+	local char = EnsureChar()
+	if not char then return end
+
+	local now = time()
+	local auctions = {}
+
+	if C_AuctionHouse and type(C_AuctionHouse.GetNumOwnedAuctions) == "function" and type(C_AuctionHouse.GetOwnedAuctionInfo) == "function" then
+		local okNum, num = pcall(C_AuctionHouse.GetNumOwnedAuctions)
+		if not okNum or not num then return end
+		local soldVal = (Enum and Enum.AuctionStatus and Enum.AuctionStatus.Sold) or 1
+
+		for i = 1, num do
+			local okInfo, info = pcall(C_AuctionHouse.GetOwnedAuctionInfo, i)
+			if okInfo and info and info.status ~= soldVal then
+				local itemID = (info.itemKey and info.itemKey.itemID) or NS:GetItemIDFromLink(info.itemLink)
+				if itemID then
+					local name, fullLink, quality, _, _, _, _, _, _, icon = C_Item.GetItemInfo(info.itemLink or itemID)
+					name = name or (C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID))
+					icon = icon or (C_Item.GetItemIconByID and C_Item.GetItemIconByID(itemID))
+					local rem = info.timeLeftSeconds
+					if not rem or rem <= 0 then
+						rem = AH_BAND_MAX_SECONDS[info.timeLeft or 3] or 172800
+					end
+					table.insert(auctions, {
+						auctionID = info.auctionID,
+						id = itemID,
+						link = info.itemLink or fullLink,
+						name = name,
+						icon = icon,
+						quality = quality or 1,
+						count = info.quantity or 1,
+						buyout = info.buyoutAmount or 0,
+						bid = info.bidAmount or 0,
+						timeLeftBand = info.timeLeft,
+						expiresAt = now + rem,
+					})
+				end
+			end
+		end
+		char.auctions = auctions
+		char.auctionsLastChecked = now
+		char.auctionsReconciledAt = now
+	elseif type(GetNumAuctionItems) == "function" and type(GetAuctionItemInfo) == "function" then
+		local num = GetNumAuctionItems("owner") or 0
+		for i = 1, num do
+			local name, icon, count, quality, _, _, _, minBid, _, buyoutPrice, _, _, _, saleStatus, itemID = GetAuctionItemInfo("owner", i)
+			if saleStatus ~= 1 then
+				local link = (type(GetAuctionItemLink) == "function") and GetAuctionItemLink("owner", i) or nil
+				itemID = itemID or NS:GetItemIDFromLink(link)
+				local band = (type(GetAuctionItemTimeLeft) == "function") and GetAuctionItemTimeLeft("owner", i) or 4
+				local rem = AH_BAND_MAX_SECONDS[band] or 172800
+				if itemID or name then
+					table.insert(auctions, {
+						id = itemID,
+						link = link,
+						name = name,
+						icon = icon,
+						quality = quality or 1,
+						count = (count and count > 0) and count or 1,
+						buyout = buyoutPrice or 0,
+						bid = minBid or 0,
+						timeLeftBand = band,
+						expiresAt = now + rem,
+					})
+				end
+			end
+		end
+		char.auctions = auctions
+		char.auctionsLastChecked = now
+		char.auctionsReconciledAt = now
+	end
 end
 
 function NS:ScanQuests()
@@ -584,11 +728,108 @@ local function NormalizeRecipeName(name)
 	return clean
 end
 
+local function ClassifyRecipeDifficulty(info, fallbackType)
+	local dStr = (info and type(info.difficulty) == "string" and info.difficulty:lower())
+		or (type(fallbackType) == "string" and fallbackType:lower())
+		or nil
+	if dStr then
+		if dStr == "optimal" then return 1 end
+		if dStr == "medium" then return 2 end
+		if dStr == "easy" then return 3 end
+		if dStr == "trivial" then return nil end
+	end
+
+	local rel = info and info.relativeDifficulty
+	if rel ~= nil then
+		local E = Enum and Enum.TradeskillRelativeDifficulty
+		if E then
+			if rel == E.Optimal then return 1 end
+			if rel == E.Medium then return 2 end
+			if rel == E.Easy then return 3 end
+			if rel == E.Trivial then return nil end
+		else
+			if rel == 0 then return 1 end
+			if rel == 1 then return 2 end
+			if rel == 2 then return 3 end
+		end
+	end
+
+	return nil
+end
+
+local function ResolveItemName(itemID, fallbackName)
+	if fallbackName and fallbackName ~= "" then return fallbackName end
+	if not itemID then return nil end
+	local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID)
+	if not name or name == "" then
+		name = C_Item and C_Item.GetItemInfo and select(1, C_Item.GetItemInfo(itemID))
+	end
+	return (name and name ~= "") and name or nil
+end
+
+local function ExtractModernRecipeReagents(recipeID)
+	local reagents = {}
+	if C_TradeSkillUI and C_TradeSkillUI.GetRecipeSchematic then
+		local ok, schem = pcall(C_TradeSkillUI.GetRecipeSchematic, recipeID, false)
+		if ok and schem and schem.reagentSlotSchematics then
+			for _, slot in ipairs(schem.reagentSlotSchematics) do
+				local qty = slot.quantityRequired or 0
+				local isRequired = (slot.required ~= false)
+				if qty > 0 and isRequired and slot.reagents and slot.reagents[1] then
+					local itemID = slot.reagents[1].itemID
+					if itemID then
+						table.insert(reagents, {
+							id = itemID,
+							name = ResolveItemName(itemID),
+							count = qty,
+						})
+					end
+				end
+			end
+		end
+	end
+	if #reagents == 0 and C_TradeSkillUI and C_TradeSkillUI.GetRecipeNumReagents and C_TradeSkillUI.GetRecipeReagentInfo then
+		local okNum, numR = pcall(C_TradeSkillUI.GetRecipeNumReagents, recipeID)
+		if okNum and numR and numR > 0 then
+			for rIdx = 1, numR do
+				local okR, rName, _, rCount = pcall(C_TradeSkillUI.GetRecipeReagentInfo, recipeID, rIdx)
+				local rLink = C_TradeSkillUI.GetRecipeReagentItemLink and C_TradeSkillUI.GetRecipeReagentItemLink(recipeID, rIdx)
+				local itemID = NS:GetItemIDFromLink(rLink)
+				if okR and (itemID or rName) and (rCount or 0) > 0 then
+					table.insert(reagents, {
+						id = itemID,
+						name = ResolveItemName(itemID, rName),
+						count = rCount,
+					})
+				end
+			end
+		end
+	end
+	return reagents
+end
+
+local function FindKnownProfRank(char, profKey)
+	if not char or not char.professions then return 0 end
+	for _, p in pairs(char.professions) do
+		if p and p.name and p.name:lower() == profKey then
+			return p.rank or 0
+		end
+	end
+	return 0
+end
+
+local function SortSkillUpRecipes(a, b)
+	if a.diff ~= b.diff then return a.diff < b.diff end
+	if (a.numSkillUps or 1) ~= (b.numSkillUps or 1) then return (a.numSkillUps or 1) > (b.numSkillUps or 1) end
+	return (a.name or "") < (b.name or "")
+end
+
 function NS:ScanProfessionCooldowns()
 	local char = EnsureChar()
 	if not char then return end
 	char.cooldowns = char.cooldowns or {}
 	char.knownRecipes = char.knownRecipes or {}
+	char.skillUpRecipes = char.skillUpRecipes or {}
 
 	-- Never overwrite our own data when viewing someone else's linked/guild profession
 	if C_TradeSkillUI then
@@ -603,6 +844,7 @@ function NS:ScanProfessionCooldowns()
 		local baseInfo = C_TradeSkillUI.GetBaseProfessionInfo and C_TradeSkillUI.GetBaseProfessionInfo()
 		local profName = (baseInfo and baseInfo.professionName) or "Profession"
 		local profKey = profName:lower()
+		local curRank = (baseInfo and baseInfo.skillLevel and baseInfo.skillLevel > 0 and baseInfo.skillLevel) or FindKnownProfRank(char, profKey)
 		-- Also capture secondary profession rank (e.g. First Aid) directly from the open trade skill window
 		local secKey = ClassifySecondaryProf(profName)
 		if secKey and baseInfo and baseInfo.maxSkillLevel and baseInfo.maxSkillLevel > 0 then
@@ -616,11 +858,25 @@ function NS:ScanProfessionCooldowns()
 		local recipeIDs = C_TradeSkillUI.GetAllRecipeIDs()
 		if recipeIDs and #recipeIDs > 0 then
 			local known = char.knownRecipes[profKey] or {}
+			local skillUps = {}
 			for _, recipeID in ipairs(recipeIDs) do
 				local info = C_TradeSkillUI.GetRecipeInfo and C_TradeSkillUI.GetRecipeInfo(recipeID)
 				if info and info.learned and info.name then
 					local norm = NormalizeRecipeName(info.name)
 					if norm then known[norm] = true end
+
+					if curRank < 300 then
+						local diffTier = ClassifyRecipeDifficulty(info)
+						if diffTier then
+							table.insert(skillUps, {
+								id = recipeID,
+								name = info.name,
+								diff = diffTier,
+								numSkillUps = info.numSkillUps or 1,
+								reagents = ExtractModernRecipeReagents(recipeID),
+							})
+						end
+					end
 
 					local cooldown = C_TradeSkillUI.GetRecipeCooldown(recipeID)
 					if cooldown and cooldown > 60 then
@@ -636,20 +892,66 @@ function NS:ScanProfessionCooldowns()
 					end
 				end
 			end
+			table.sort(skillUps, SortSkillUpRecipes)
 			char.knownRecipes[profKey] = known
+			if profKey ~= "profession" then
+				char.skillUpRecipes[profKey] = {
+					profession = profName,
+					scannedRank = curRank,
+					scannedAt = now,
+					list = skillUps,
+				}
+			end
 		end
 	-- Classic fallback
 	elseif type(GetNumTradeSkills) == "function" and type(GetTradeSkillCooldown) == "function" then
-		local profName = (type(GetTradeSkillLine) == "function" and GetTradeSkillLine()) or "Profession"
+		local profName, lineRank = "Profession", 0
+		if type(GetTradeSkillLine) == "function" then
+			local pName, pRank = GetTradeSkillLine()
+			if pName and pName ~= "" and pName ~= "UNKNOWN" then
+				profName = pName
+				lineRank = tonumber(pRank) or 0
+			end
+		end
 		local profKey = profName:lower()
+		local curRank = (lineRank > 0 and lineRank) or FindKnownProfRank(char, profKey)
 		local num = GetNumTradeSkills() or 0
 		if num > 0 then
 			local known = char.knownRecipes[profKey] or {}
+			local skillUps = {}
 			for i = 1, num do
 				local name, skillType = GetTradeSkillInfo(i)
 				if name and skillType ~= "header" and skillType ~= "subheader" then
 					local norm = NormalizeRecipeName(name)
 					if norm then known[norm] = true end
+
+					if curRank < 300 then
+						local diffTier = ClassifyRecipeDifficulty(nil, skillType)
+						if diffTier then
+							local reagents = {}
+							if type(GetTradeSkillNumReagents) == "function" and type(GetTradeSkillReagentInfo) == "function" then
+								local numR = GetTradeSkillNumReagents(i) or 0
+								for rIdx = 1, numR do
+									local rName, _, rCount = GetTradeSkillReagentInfo(i, rIdx)
+									local rLink = (type(GetTradeSkillReagentItemLink) == "function") and GetTradeSkillReagentItemLink(i, rIdx) or nil
+									local itemID = NS:GetItemIDFromLink(rLink)
+									if (itemID or rName) and (rCount or 0) > 0 then
+										table.insert(reagents, {
+											id = itemID,
+											name = ResolveItemName(itemID, rName),
+											count = rCount,
+										})
+									end
+								end
+							end
+							table.insert(skillUps, {
+								name = name,
+								diff = diffTier,
+								numSkillUps = 1,
+								reagents = reagents,
+							})
+						end
+					end
 
 					local cooldown = GetTradeSkillCooldown(i)
 					if cooldown and cooldown > 60 then
@@ -663,10 +965,78 @@ function NS:ScanProfessionCooldowns()
 					end
 				end
 			end
+			table.sort(skillUps, SortSkillUpRecipes)
 			char.knownRecipes[profKey] = known
+			if profKey ~= "profession" then
+				char.skillUpRecipes[profKey] = {
+					profession = profName,
+					scannedRank = curRank,
+					scannedAt = now,
+					list = skillUps,
+				}
+			end
 		end
 	end
-	NS:ScanDurability(forceClearEmpty)
+end
+
+function NS:ScanClassicCraftWindow()
+	if type(GetCraftDisplaySkillLine) ~= "function" or type(GetNumCrafts) ~= "function" then return end
+	local profName, curRank = GetCraftDisplaySkillLine()
+	if not profName or profName == "" then return end
+	local char = EnsureChar()
+	if not char then return end
+	char.knownRecipes = char.knownRecipes or {}
+	char.skillUpRecipes = char.skillUpRecipes or {}
+
+	local profKey = profName:lower()
+	curRank = tonumber(curRank) or FindKnownProfRank(char, profKey)
+	local num = GetNumCrafts() or 0
+	if num <= 0 then return end
+
+	local known = char.knownRecipes[profKey] or {}
+	local skillUps = {}
+	for i = 1, num do
+		local name, _, craftType = GetCraftInfo(i)
+		if name and craftType ~= "header" and craftType ~= "subheader" then
+			local norm = NormalizeRecipeName(name)
+			if norm then known[norm] = true end
+			if curRank < 300 then
+				local diffTier = ClassifyRecipeDifficulty(nil, craftType)
+				if diffTier then
+					local reagents = {}
+					if type(GetCraftNumReagents) == "function" and type(GetCraftReagentInfo) == "function" then
+						local numR = GetCraftNumReagents(i) or 0
+						for rIdx = 1, numR do
+							local rName, _, rCount = GetCraftReagentInfo(i, rIdx)
+							local rLink = (type(GetCraftReagentItemLink) == "function") and GetCraftReagentItemLink(i, rIdx) or nil
+							local itemID = NS:GetItemIDFromLink(rLink)
+							if (itemID or rName) and (rCount or 0) > 0 then
+								table.insert(reagents, {
+									id = itemID,
+									name = ResolveItemName(itemID, rName),
+									count = rCount,
+								})
+							end
+						end
+					end
+					table.insert(skillUps, {
+						name = name,
+						diff = diffTier,
+						numSkillUps = 1,
+						reagents = reagents,
+					})
+				end
+			end
+		end
+	end
+	table.sort(skillUps, SortSkillUpRecipes)
+	char.knownRecipes[profKey] = known
+	char.skillUpRecipes[profKey] = {
+		profession = profName,
+		scannedRank = curRank,
+		scannedAt = time(),
+		list = skillUps,
+	}
 end
 
 function NS:ScanTalents()
@@ -1147,7 +1517,6 @@ local function RestorePlayedChatMsg()
 			ChatFrame1:RegisterEvent("TIME_PLAYED_MSG")
 		end
 	end
-	NS:ScanDurability(forceClearEmpty)
 end
 
 local function RequestTimePlayedSilent()
@@ -1278,6 +1647,152 @@ NS:RegisterEvent("MAIL_INBOX_UPDATE", function()
 	end)
 end)
 
+-- Outgoing In-Transit Mail Tracking (records packages sent to your own alts immediately on MAIL_SEND_SUCCESS)
+local pendingMailDraft = { attachments = {}, money = 0 }
+local lastOutgoingAttempt = nil
+
+local function CaptureSendMailDraft()
+	local atts = {}
+	if type(GetSendMailItem) == "function" then
+		local maxSend = ATTACHMENTS_MAX_SEND or 16
+		for i = 1, maxSend do
+			local itemName, itemID, icon, count = GetSendMailItem(i)
+			local link = (type(GetSendMailItemLink) == "function") and GetSendMailItemLink(i) or nil
+			if itemName or link or itemID then
+				local resolvedID = itemID or NS:GetItemIDFromLink(link)
+				table.insert(atts, {
+					id = resolvedID,
+					name = itemName or (resolvedID and C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(resolvedID)) or nil,
+					link = link,
+					icon = icon or (resolvedID and C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(resolvedID)) or nil,
+					count = (count and count > 0) and count or 1,
+				})
+			end
+		end
+	end
+	local cod = (type(GetSendMailCOD) == "function" and GetSendMailCOD()) or 0
+	local money = (cod == 0 and type(GetSendMailMoney) == "function" and GetSendMailMoney()) or 0
+	return atts, money
+end
+
+local function UpdatePendingMailDraft()
+	local atts, money = CaptureSendMailDraft()
+	pendingMailDraft.attachments = atts
+	pendingMailDraft.money = money
+end
+
+NS:RegisterEvent("SEND_MAIL_ITEM_CHANGED", UpdatePendingMailDraft)
+NS:RegisterEvent("SEND_MAIL_MONEY_CHANGED", UpdatePendingMailDraft)
+
+if type(hooksecurefunc) == "function" and type(SendMail) == "function" then
+	hooksecurefunc("SendMail", function(recipient, subject)
+		if type(recipient) ~= "string" or recipient == "" then return end
+		local liveAtts, liveMoney = CaptureSendMailDraft()
+		local atts = (#liveAtts > 0) and liveAtts or pendingMailDraft.attachments or {}
+		local money = (liveMoney > 0) and liveMoney or pendingMailDraft.money or 0
+		-- Clone attachments table so clearing pendingMailDraft doesn't mutate it
+		local copiedAtts = {}
+		for i = 1, #atts do
+			local a = atts[i]
+			copiedAtts[i] = { id = a.id, name = a.name, link = a.link, icon = a.icon, count = a.count }
+		end
+		lastOutgoingAttempt = {
+			recipient = recipient,
+			subject = subject,
+			money = money,
+			attachments = copiedAtts,
+			timestamp = time(),
+		}
+	end)
+end
+
+local function FindSamePoolAltByName(senderChar, rawRecipient)
+	if not senderChar or not AltTabDB or not AltTabDB.characters or type(rawRecipient) ~= "string" then return nil end
+	local clean = rawRecipient:gsub("^%s+", ""):gsub("%s+$", "")
+	if clean == "" then return nil end
+	local lowerFull = clean:lower()
+	local lowerStripped = clean:gsub("%s*%-[^%-]+$", ""):lower()
+
+	local fallbackMatch = nil
+	for _, c in pairs(AltTabDB.characters) do
+		if c.guid ~= senderChar.guid and c.name and NS:AreSameMailPool(senderChar, c) then
+			local cLower = c.name:lower()
+			if cLower == lowerFull then
+				return c
+			elseif cLower == lowerStripped then
+				fallbackMatch = c
+			end
+		end
+	end
+	return fallbackMatch
+end
+
+NS:RegisterEvent("MAIL_SEND_SUCCESS", function()
+	local attempt = lastOutgoingAttempt
+	lastOutgoingAttempt = nil
+	pendingMailDraft = { attachments = {}, money = 0 }
+
+	if not attempt or (time() - (attempt.timestamp or 0)) > 30 then return end
+	local senderChar = EnsureChar()
+	local targetChar = FindSamePoolAltByName(senderChar, attempt.recipient)
+	if not targetChar then return end
+
+	if (#attempt.attachments == 0) and ((attempt.money or 0) <= 0) and (not attempt.subject or attempt.subject == "") then
+		return
+	end
+
+	targetChar.mails = targetChar.mails or {}
+	table.insert(targetChar.mails, 1, {
+		sender = (senderChar and senderChar.name) or "Alt",
+		subject = (attempt.subject and attempt.subject ~= "" and attempt.subject) or "(In Transit)",
+		money = attempt.money or 0,
+		expiresAt = time() + (30 * 86400),
+		wasReturned = false,
+		inTransit = true,
+		attachments = attempt.attachments,
+	})
+	NS:Fire("DATA_UPDATED")
+end)
+
+NS:RegisterEvent("MAIL_FAILED", function()
+	lastOutgoingAttempt = nil
+end)
+
+NS:RegisterEvent("MAIL_CLOSED", function()
+	lastOutgoingAttempt = nil
+	pendingMailDraft = { attachments = {}, money = 0 }
+end)
+
+-- Owned Auction House Tracking (C_AuctionHouse & Classic fallback)
+local function ScheduleAuctionScan()
+	ScheduleScan("auctions", 0.35, function()
+		NS:ScanAuctions()
+		NS:Fire("DATA_UPDATED")
+	end)
+end
+
+NS:RegisterEvent("AUCTION_HOUSE_SHOW", function()
+	C_Timer.After(0.45, function()
+		if C_AuctionHouse and type(C_AuctionHouse.QueryOwnedAuctions) == "function" then
+			pcall(C_AuctionHouse.QueryOwnedAuctions, {})
+		else
+			ScheduleAuctionScan()
+		end
+	end)
+end)
+
+NS:RegisterEvent("OWNED_AUCTIONS_UPDATED", ScheduleAuctionScan)
+NS:RegisterEvent("AUCTION_HOUSE_AUCTION_CREATED", function()
+	C_Timer.After(0.5, function()
+		if C_AuctionHouse and type(C_AuctionHouse.QueryOwnedAuctions) == "function" then
+			pcall(C_AuctionHouse.QueryOwnedAuctions, {})
+		end
+		ScheduleAuctionScan()
+	end)
+end)
+NS:RegisterEvent("AUCTION_CANCELED", ScheduleAuctionScan)
+NS:RegisterEvent("AUCTION_OWNED_LIST_UPDATE", ScheduleAuctionScan)
+
 NS:RegisterEvent("SKILL_LINES_CHANGED", function()
 	ScheduleScan("professions", 0.35, function()
 		NS:ScanProfessions()
@@ -1364,6 +1879,17 @@ end
 NS:RegisterEvent("TRADE_SKILL_SHOW", OnTradeSkillScan)
 NS:RegisterEvent("TRADE_SKILL_LIST_UPDATE", OnTradeSkillScan)
 NS:RegisterEvent("TRADE_SKILL_ITEM_CRAFTED_RESULT", OnTradeSkillScan)
+
+local function OnClassicCraftScan()
+	ScheduleScan("classicCraft", 0.3, function()
+		NS:ScanProfessions()
+		NS:ScanClassicCraftWindow()
+		NS:Fire("DATA_UPDATED")
+	end)
+end
+
+NS:RegisterEvent("CRAFT_SHOW", OnClassicCraftScan)
+NS:RegisterEvent("CRAFT_UPDATE", OnClassicCraftScan)
 
 NS:RegisterEvent("NEW_RECIPE_LEARNED", function(_, recipeID)
 	local char = EnsureChar()

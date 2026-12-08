@@ -50,9 +50,10 @@ local COLUMNS = {
 	},
 	activity = {
 		{ key = "name",     label = "Character",   w = 155, align = "LEFT" },
-		{ key = "mails",    label = "Mail",        w = 54,  align = "CENTER" },
-		{ key = "quests",   label = "Quests",      w = 60,  align = "CENTER" },
-		{ key = "lockouts", label = "Lockouts",    w = 68,  align = "CENTER" },
+		{ key = "mails",    label = "Mail",        w = 52,  align = "CENTER" },
+		{ key = "auctions", label = "Auctions",    w = 62,  align = "CENTER" },
+		{ key = "quests",   label = "Quests",      w = 58,  align = "CENTER" },
+		{ key = "lockouts", label = "Lockouts",    w = 66,  align = "CENTER" },
 		{ key = "played",   label = "Played",      w = 88,  align = "RIGHT" },
 		{ key = "guildName",label = "Guild",       w = 155, align = "LEFT" },
 	},
@@ -229,6 +230,9 @@ local function GetCellValue(char, key)
 	elseif key == "mails" then
 		local n = char.mails and #char.mails or 0
 		return n > 0 and ("|cff00d99b" .. n .. "|r") or "|cff555d6b0|r"
+	elseif key == "auctions" then
+		local n = NS:GetActiveAuctionCount(char)
+		return n > 0 and ("|cffffd740" .. n .. "|r") or "|cff555d6b0|r"
 	elseif key == "quests" then
 		local n = char.quests and #char.quests or 0
 		return tostring(n)
@@ -336,9 +340,12 @@ function Page:Create(parent)
 	return f
 end
 
-function Page:Refresh()
+function Page:Refresh(subTabArg)
 	local f = self.ui
 	if not f then return end
+	if type(subTabArg) == "string" and subTabArg ~= "" and f.subButtons and f.subButtons[subTabArg] then
+		currentSubTab = subTabArg
+	end
 	SyncSortFromSettings()
 
 	local alerts = NS:CollectAlerts()
@@ -907,6 +914,7 @@ function Page:Refresh()
 			row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 			row.bg = NS:ApplySolidBG(row, Theme.BG_ROW_ALT)
 			row.cells = {}
+			row.profHitBtns = {}
 			f.rows[i] = row
 		end
 		row:ClearAllPoints()
@@ -993,6 +1001,7 @@ function Page:Refresh()
 		end)
 
 		local cx = 8
+		for _, hb in pairs(row.profHitBtns) do hb:Hide() end
 		for cIdx, col in ipairs(cols) do
 			local fs = row.cells[cIdx]
 			if not fs then
@@ -1005,6 +1014,44 @@ function Page:Refresh()
 			fs:SetJustifyH(col.align or "LEFT")
 			fs:SetText(GetCellValue(char, col.key))
 			fs:Show()
+
+			if currentSubTab == "professions" and col.key ~= "name" then
+				local prof = char.professions and char.professions[col.key]
+				local hasProf = prof and prof.name and (col.key == "prof1" or col.key == "prof2" or (prof.rank or 0) > 0)
+				if hasProf then
+					local hb = row.profHitBtns[cIdx]
+					if not hb then
+						hb = CreateFrame("Button", nil, row)
+						hb:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+						row.profHitBtns[cIdx] = hb
+					end
+					hb:ClearAllPoints()
+					hb:SetPoint("LEFT", row, "LEFT", cx, 0)
+					hb:SetSize(col.w, rowH)
+					hb:SetScript("OnEnter", function(self)
+						row.bg:SetVertexColor(Theme.BG_ROW_HOVER[1], Theme.BG_ROW_HOVER[2], Theme.BG_ROW_HOVER[3], 0.85)
+						GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+						GameTooltip:AddLine(NS:ColorizeClass(char.name, char.classFile))
+						NS:AddProfessionProgressionToTooltip(GameTooltip, char, prof, false)
+						GameTooltip:AddLine(" ")
+						GameTooltip:AddLine("Left-click to inspect character", 0.0, 0.85, 0.61)
+						GameTooltip:Show()
+					end)
+					hb:SetScript("OnLeave", function()
+						row.bg:SetVertexColor(Theme.BG_ROW_ALT[1], Theme.BG_ROW_ALT[2], Theme.BG_ROW_ALT[3], row.baseAlpha)
+						GameTooltip:Hide()
+					end)
+					hb:SetScript("OnClick", function(_, mouseBtn)
+						if mouseBtn == "LeftButton" then
+							NS:InspectCharacter(char.guid, "containers")
+						elseif mouseBtn == "RightButton" then
+							NS:PromptDeleteCharacter(char)
+						end
+					end)
+					hb:Show()
+				end
+			end
+
 			cx = cx + col.w + 6
 		end
 		for cIdx = #cols + 1, #row.cells do

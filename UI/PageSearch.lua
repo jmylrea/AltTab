@@ -61,6 +61,11 @@ local function CollectMatches(query, rarityFilter)
 				end
 			end
 		end
+		if char.auctions then
+			for _, auc in ipairs(char.auctions) do
+				TestItem(char, auc, "Auction")
+			end
+		end
 	end
 
 	table.sort(results, function(a, b)
@@ -190,7 +195,9 @@ function Page:Refresh(queryArg)
 		end)
 		row:SetScript("OnClick", function()
 			if not NS:HandleItemClick(res.link, res.id) then
-				local targetTab = (res.location == "Mail") and "mails" or "containers"
+				local targetTab = (res.location == "Mail" and "mails")
+					or (res.location == "Auction" and "auctions")
+					or "containers"
 				NS:InspectCharacter(res.char.guid, targetTab)
 			end
 		end)

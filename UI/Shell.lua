@@ -7,12 +7,12 @@ local FOOTER_H  = 34
 
 local NAV_ITEMS = {
 	{ id = "overview",    label = "Overview",    desc = "Account-wide character summary, bags, professions & activity" },
-	{ id = "characters",  label = "Characters",  desc = "Inspect any character's bags, bank, quests & mailbox" },
+	{ id = "characters",  label = "Characters",  desc = "Inspect any character's bags, bank, quests, mailbox & auctions" },
 	{ id = "equipment",   label = "Equipment",   desc = "Side-by-side equipped gear and item levels across all alts" },
 	{ id = "reputations", label = "Reputations", desc = "Faction standings across all characters" },
 	{ id = "milestones",  label = "Milestones",  desc = "Account-wide progression, riding, inventory & dungeon key matrix" },
 	{ id = "lockouts",    label = "Lockouts",    desc = "Active raid and dungeon lockouts for each character" },
-	{ id = "search",      label = "Search",      desc = "Instant item search across bags, bank, equipped & mail" },
+	{ id = "search",      label = "Search",      desc = "Instant item search across bags, bank, equipped, mail & auctions" },
 	{ id = "settings",    label = "Settings",    desc = "Customize appearance, minimap icon & addon behavior" },
 }
 
@@ -34,7 +34,14 @@ local function UpdateFooter()
 		totalPlayed = totalPlayed + (c.played or 0)
 	end
 	mainFrame.footerChars:SetText(string.format("|cff%s%d|r Characters", Theme.ACCENT_HEX, #chars))
-	mainFrame.footerGold:SetText("Total Gold: " .. NS:FormatMoney(totalGold))
+	local sessionNet = NS.GetSessionMoneyDelta and NS:GetSessionMoneyDelta() or 0
+	local sessionStr = ""
+	if sessionNet > 0 then
+		sessionStr = "  |cff8892a4(|r|cff00d99b+|r" .. NS:FormatMoneyShort(sessionNet) .. "|cff8892a4)|r"
+	elseif sessionNet < 0 then
+		sessionStr = "  |cff8892a4(|r|cffeb4f4f-|r" .. NS:FormatMoneyShort(math.abs(sessionNet)) .. "|cff8892a4)|r"
+	end
+	mainFrame.footerGold:SetText("Total Gold: " .. NS:FormatMoney(totalGold) .. sessionStr)
 	mainFrame.footerPlayed:SetText("Total Played: |cffffffff" .. NS:FormatDuration(totalPlayed) .. "|r")
 
 	if mainFrame.scopeBtn then
@@ -101,13 +108,29 @@ function NS:InspectCharacter(guid, subTab)
 	NS:SelectPage("characters", { guid = guid, subTab = subTab })
 end
 
-function NS:OpenToSearch(query)
+function NS:OpenToOverview(subTab)
+	if not mainFrame then NS:CreateShell() end
+	NS:ScanCharacterInfo()
+	mainFrame:Show()
+	NS:SelectPage("overview", subTab or "summary")
+end
+
+function NS:OpenToSettings()
+	if not mainFrame then NS:CreateShell() end
+	mainFrame:Show()
+	NS:SelectPage("settings")
+end
+
+function NS:OpenToSearch(query, focusInput)
 	if not mainFrame then NS:CreateShell() end
 	mainFrame:Show()
 	if mainFrame.searchBox then
 		mainFrame.searchBox:SetText(query or "")
 	end
-	NS:SelectPage("search", query)
+	NS:SelectPage("search", query or "")
+	if focusInput and mainFrame.searchBox then
+		mainFrame.searchBox:SetFocus()
+	end
 end
 
 function NS:CreateShell()
@@ -524,6 +547,47 @@ function NS:UpdateMinimapVisibility()
 	if not minimapButton then return end
 	local show = not (AltTabDB and AltTabDB.settings and AltTabDB.settings.showMinimap == false)
 	minimapButton:SetShown(show)
+	if show and NS.RefreshMinimapBadge then
+		NS:RefreshMinimapBadge()
+	end
+end
+
+function NS:RefreshMinimapBadge()
+	if not minimapButton or not minimapButton.badge then return end
+	if not AltTabDB or not AltTabDB.settings or AltTabDB.settings.showMinimapBadge == false then
+		minimapButton.badge:Hide()
+		return
+	end
+
+	local alerts = NS:CollectAlerts()
+	local badgeLevel = 0 -- 0 = hidden, 1 = urgent red, 2 = warning amber, 3 = ready emerald
+	for i = 1, #alerts do
+		local al = alerts[i]
+		local tag = al.tag
+		local sev = al.severity or 3
+		if sev == 1 and (tag == "MAIL" or tag == "REPAIR" or tag == "BAGS") then
+			badgeLevel = 1
+			break
+		elseif (tag == "MAIL" or tag == "REPAIR") and (badgeLevel == 0 or badgeLevel > 2) then
+			badgeLevel = 2
+		elseif tag == "CRAFT" and badgeLevel == 0 then
+			badgeLevel = 3
+		end
+	end
+
+	if badgeLevel == 0 then
+		minimapButton.badge:Hide()
+		return
+	end
+
+	if badgeLevel == 1 then
+		minimapButton.badge.dot:SetVertexColor(0.95, 0.26, 0.26, 1)
+	elseif badgeLevel == 2 then
+		minimapButton.badge.dot:SetVertexColor(1.00, 0.65, 0.20, 1)
+	else
+		minimapButton.badge.dot:SetVertexColor(0.00, 0.88, 0.60, 1)
+	end
+	minimapButton.badge:Show()
 end
 
 -- Minimap Launcher Button
@@ -533,7 +597,7 @@ local function CreateMinimapButton()
 	btn:SetSize(isBlizz and 32 or 30, isBlizz and 32 or 30)
 	btn:SetFrameStrata("MEDIUM")
 	btn:SetFrameLevel(8)
-	btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	btn:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp")
 	btn:RegisterForDrag("RightButton")
 
 	if isBlizz then
@@ -569,6 +633,45 @@ local function CreateMinimapButton()
 		icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 	end
 
+	-- Urgent Mail / Cooldown / Repair Alert Badge Dot
+	local badge = CreateFrame("Frame", nil, btn)
+	badge:SetSize(11, 11)
+	badge:SetFrameLevel(btn:GetFrameLevel() + 5)
+	if isBlizz then
+		badge:SetPoint("TOPRIGHT", btn, "TOPRIGHT", -1, -1)
+	else
+		badge:SetPoint("TOPRIGHT", btn, "TOPRIGHT", 3, 3)
+	end
+
+	local badgeRing = badge:CreateTexture(nil, "BACKGROUND")
+	badgeRing:SetAllPoints(badge)
+	badgeRing:SetTexture("Interface\\Buttons\\WHITE8x8")
+	badgeRing:SetVertexColor(0.05, 0.06, 0.08, 0.96)
+
+	local badgeDot = badge:CreateTexture(nil, "ARTWORK")
+	badgeDot:SetSize(7, 7)
+	badgeDot:SetPoint("CENTER", badge, "CENTER", 0, 0)
+	badgeDot:SetTexture("Interface\\Buttons\\WHITE8x8")
+	badgeDot:SetVertexColor(0.95, 0.26, 0.26, 1)
+
+	if badge.CreateMaskTexture then
+		pcall(function()
+			local mask = badge:CreateMaskTexture()
+			mask:SetAllPoints(badge)
+			mask:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+			badgeRing:AddMaskTexture(mask)
+
+			local innerMask = badge:CreateMaskTexture()
+			innerMask:SetAllPoints(badgeDot)
+			innerMask:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+			badgeDot:AddMaskTexture(innerMask)
+		end)
+	end
+
+	badge.dot = badgeDot
+	badge:Hide()
+	btn.badge = badge
+
 	local function UpdatePos()
 		local angle = math.rad((AltTabDB and AltTabDB.settings and AltTabDB.settings.minimapAngle) or 215)
 		local radius = 82
@@ -577,6 +680,8 @@ local function CreateMinimapButton()
 	end
 
 	btn:SetScript("OnDragStart", function(self)
+		self.isDragging = true
+		GameTooltip:Hide()
 		self:SetScript("OnUpdate", function()
 			local mx, my = Minimap:GetCenter()
 			local cx, cy = GetCursorPosition()
@@ -588,17 +693,26 @@ local function CreateMinimapButton()
 	end)
 	btn:SetScript("OnDragStop", function(self)
 		self:SetScript("OnUpdate", nil)
+		C_Timer.After(0, function()
+			self.isDragging = false
+		end)
 	end)
-	btn:SetScript("OnClick", function(_, mouseBtn)
-		if mouseBtn == "LeftButton" then
+	btn:SetScript("OnClick", function(self, mouseBtn)
+		if self.isDragging then return end
+		if NS.HandleLauncherClick then
+			NS:HandleLauncherClick(mouseBtn, self)
+		elseif mouseBtn == "LeftButton" then
 			NS:ToggleUI()
 		end
 	end)
 	btn:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-		GameTooltip:AddLine(string.format("|cff%sAltTab|r", Theme.ACCENT_HEX), 1, 1, 1)
-		GameTooltip:AddLine("Left-click: Toggle window", 0.8, 0.85, 0.9)
-		GameTooltip:AddLine("Right-drag: Move button", 0.6, 0.65, 0.72)
+		if NS.PopulateLauncherTooltip then
+			NS:PopulateLauncherTooltip(GameTooltip, true)
+		else
+			GameTooltip:AddLine(string.format("|cff%sAltTab|r", Theme.ACCENT_HEX), 1, 1, 1)
+			GameTooltip:AddLine("Left-click: Toggle window", 0.8, 0.85, 0.9)
+		end
 		GameTooltip:Show()
 	end)
 	btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -608,6 +722,562 @@ local function CreateMinimapButton()
 	NS:UpdateMinimapVisibility()
 end
 
+-- LibDataBroker-1.1 (EllesmereUI DataBars, Titan Panel, Bazooka, etc.) & Shared Launcher Logic
+NS.BROKER_TEXT_MODES = {
+	{ id = "alerts_gold", label = "Gold + Alerts" },
+	{ id = "alerts",      label = "Alerts Only" },
+	{ id = "gold",        label = "Account Gold" },
+	{ id = "alts_gold",   label = "Alts + Gold" },
+	{ id = "label",       label = "Minimal" },
+}
+
+local brokerObj = nil
+
+local function GetAlertColorHex(alerts)
+	local bestSev = 3
+	for i = 1, #alerts do
+		local sev = alerts[i].severity or 3
+		if sev < bestSev then bestSev = sev end
+	end
+	if bestSev == 1 then
+		return "eb4f4f"
+	elseif bestSev == 2 then
+		return "ff9b42"
+	end
+	return (NS.Theme and NS.Theme.ACCENT_HEX) or "00d99b"
+end
+
+local function BuildBrokerText()
+	if not AltTabDB or not AltTabDB.characters then
+		return "AltTab"
+	end
+
+	local mode = (AltTabDB.settings and AltTabDB.settings.brokerTextMode) or "alerts_gold"
+	local chars = NS:GetSortedCharacters("name", true)
+	local totalGold = 0
+	for i = 1, #chars do
+		totalGold = totalGold + (chars[i].money or 0)
+	end
+
+	local alerts = NS:CollectAlerts()
+	local alertCount = #alerts
+	local goldShort = NS:FormatMoneyShort(totalGold)
+
+	if mode == "gold" then
+		return goldShort
+	elseif mode == "alts_gold" then
+		local altWord = (#chars == 1) and "Alt" or "Alts"
+		return string.format("%d %s · %s", #chars, altWord, goldShort)
+	elseif mode == "alerts" then
+		if alertCount > 0 then
+			local col = GetAlertColorHex(alerts)
+			return string.format("|cff%s%d %s|r", col, alertCount, alertCount == 1 and "Alert" or "Alerts")
+		end
+		return "|cff00d99bAll Clear|r"
+	elseif mode == "label" then
+		if alertCount > 0 then
+			local col = GetAlertColorHex(alerts)
+			return string.format("AltTab |cff%s(%d)|r", col, alertCount)
+		end
+		return "AltTab"
+	else
+		if alertCount > 0 then
+			local col = GetAlertColorHex(alerts)
+			return string.format("%s · |cff%s%d %s|r", goldShort, col, alertCount, alertCount == 1 and "Alert" or "Alerts")
+		end
+		return string.format("%s · |cff00d99bClear|r", goldShort)
+	end
+end
+
+function NS:RefreshBrokerText()
+	if not brokerObj then return end
+	local nextText = BuildBrokerText()
+	if brokerObj.text ~= nextText then
+		brokerObj.text = nextText
+	end
+end
+
+function NS:CycleBrokerTextMode()
+	if not AltTabDB or not AltTabDB.settings then return end
+	local cur = AltTabDB.settings.brokerTextMode or "alerts_gold"
+	local nextIdx = 1
+	for i, m in ipairs(NS.BROKER_TEXT_MODES) do
+		if m.id == cur then
+			nextIdx = (i % #NS.BROKER_TEXT_MODES) + 1
+			break
+		end
+	end
+	AltTabDB.settings.brokerTextMode = NS.BROKER_TEXT_MODES[nextIdx].id
+	NS:RefreshBrokerText()
+end
+
+function NS:GetBrokerTextModeLabel()
+	local cur = (AltTabDB and AltTabDB.settings and AltTabDB.settings.brokerTextMode) or "alerts_gold"
+	for _, m in ipairs(NS.BROKER_TEXT_MODES) do
+		if m.id == cur then
+			return m.label
+		end
+	end
+	return "Gold + Alerts"
+end
+
+function NS:HandleLauncherClick(mouseBtn, ownerFrame)
+	if mouseBtn == "MiddleButton" or (mouseBtn == "LeftButton" and IsShiftKeyDown()) then
+		NS:OpenToSearch("", true)
+	elseif mouseBtn == "LeftButton" and IsAltKeyDown() then
+		NS:ResetSessionMoney()
+		NS:Print("Session gold tracker reset.")
+		if ownerFrame and GameTooltip:IsOwned(ownerFrame) then
+			GameTooltip:ClearLines()
+			NS:PopulateLauncherTooltip(GameTooltip, ownerFrame == minimapButton)
+			GameTooltip:Show()
+		end
+	elseif mouseBtn == "RightButton" then
+		if IsControlKeyDown() or IsShiftKeyDown() then
+			NS:OpenToSettings()
+		else
+			NS:OpenToOverview("alerts")
+		end
+	elseif mouseBtn == "LeftButton" then
+		NS:ToggleUI()
+	end
+end
+
+function NS:PopulateLauncherTooltip(tooltip, isMinimap)
+	if not tooltip then return end
+	local accentHex = (NS.Theme and NS.Theme.ACCENT_HEX) or "ffd100"
+
+	local chars = NS:GetSortedCharacters("name", true)
+	local _, scopeLabel = NS:GetActiveScope()
+	tooltip:AddDoubleLine(
+		string.format("|cff%sAltTab|r", accentHex),
+		string.format("%s |cff8892a4(%d)|r", scopeLabel or "", #chars),
+		1, 1, 1, 1, 1, 1
+	)
+
+	local totalGold, totalPlayed = 0, 0
+	for i = 1, #chars do
+		totalGold = totalGold + (chars[i].money or 0)
+		totalPlayed = totalPlayed + (chars[i].played or 0)
+	end
+
+	tooltip:AddLine(" ")
+	tooltip:AddDoubleLine("Account Gold:", NS:FormatMoney(totalGold), 0.72, 0.77, 0.84, 1, 1, 1)
+
+	local sessionNet, sessionEarned, sessionSpent = NS:GetSessionMoneyStats()
+	if sessionEarned > 0 and sessionSpent > 0 then
+		tooltip:AddDoubleLine("Session Earned:", "|cff00d99b+|r" .. NS:FormatMoney(sessionEarned), 0.62, 0.67, 0.75, 1, 1, 1)
+		tooltip:AddDoubleLine("Session Spent:", "|cffeb4f4f-|r" .. NS:FormatMoney(sessionSpent), 0.62, 0.67, 0.75, 1, 1, 1)
+		if sessionNet >= 0 then
+			tooltip:AddDoubleLine("Session Net:", "|cff00d99b+|r" .. NS:FormatMoney(sessionNet), 0.72, 0.77, 0.84, 1, 1, 1)
+		else
+			tooltip:AddDoubleLine("Session Net:", "|cffeb4f4f-|r" .. NS:FormatMoney(math.abs(sessionNet)), 0.72, 0.77, 0.84, 1, 1, 1)
+		end
+	elseif sessionNet > 0 then
+		tooltip:AddDoubleLine("Session:", "|cff00d99b+|r" .. NS:FormatMoney(sessionNet), 0.72, 0.77, 0.84, 1, 1, 1)
+	elseif sessionNet < 0 then
+		tooltip:AddDoubleLine("Session:", "|cffeb4f4f-|r" .. NS:FormatMoney(math.abs(sessionNet)), 0.72, 0.77, 0.84, 1, 1, 1)
+	else
+		tooltip:AddDoubleLine("Session:", "|cff666d7a0c|r", 0.72, 0.77, 0.84, 1, 1, 1)
+	end
+
+	if totalPlayed > 0 then
+		tooltip:AddDoubleLine("Total Played:", "|cffffffff" .. NS:FormatDuration(totalPlayed) .. "|r", 0.72, 0.77, 0.84, 1, 1, 1)
+	end
+
+	local now = time()
+	local cdList = {}
+	local readyCDCount = 0
+	for i = 1, #chars do
+		local c = chars[i]
+		if c.cooldowns then
+			for _, cd in pairs(c.cooldowns) do
+				local rem = (cd.expiresAt or 0) - now
+				local isReady = rem <= 0
+				if isReady then readyCDCount = readyCDCount + 1 end
+				table.insert(cdList, {
+					char = c,
+					name = cd.name or "Cooldown",
+					rem = rem,
+					ready = isReady,
+				})
+			end
+		end
+	end
+	if #cdList > 0 then
+		table.sort(cdList, function(a, b)
+			if a.ready ~= b.ready then return a.ready end
+			if a.rem ~= b.rem then return a.rem < b.rem end
+			return (a.char.name or "") < (b.char.name or "")
+		end)
+		tooltip:AddLine(" ")
+		local cdBadge = (readyCDCount > 0) and string.format("|cff00d99b%d Ready|r", readyCDCount) or string.format("|cff8892a4%d Tracked|r", #cdList)
+		tooltip:AddDoubleLine(string.format("|cff%sProfession Cooldowns|r", accentHex), cdBadge, 1, 1, 1, 1, 1, 1)
+		local maxCD = math.min(#cdList, 4)
+		for i = 1, maxCD do
+			local item = cdList[i]
+			local left = string.format("  %s |cff8892a4(%s)|r", item.name, NS:ColorizeClass(item.char.name, item.char.classFile))
+			local right = item.ready and "|cff00d99bREADY|r" or ("|cffffd740" .. NS:FormatDuration(item.rem) .. "|r")
+			tooltip:AddDoubleLine(left, right, 0.90, 0.93, 0.96, 1, 1, 1)
+		end
+		if #cdList > maxCD then
+			tooltip:AddLine(string.format("  |cff666d7a+ %d more...|r", #cdList - maxCD))
+		end
+	end
+
+	local alerts = NS:CollectAlerts()
+	tooltip:AddLine(" ")
+	if #alerts == 0 then
+		tooltip:AddDoubleLine(string.format("|cff%sAlerts|r", accentHex), "|cff00d99bAll clear|r", 1, 1, 1, 1, 1, 1)
+	else
+		tooltip:AddDoubleLine(string.format("|cff%sActive Alerts|r", accentHex), string.format("|cffffd740%d|r", #alerts), 1, 1, 1, 1, 1, 1)
+		local maxAlerts = math.min(#alerts, 5)
+		for i = 1, maxAlerts do
+			local al = alerts[i]
+			local sevHex = (al.severity == 1 and "eb4f4f") or (al.severity == 2 and "ff9b42") or "00d99b"
+			local left = string.format("  |cff%s[%s]|r %s", sevHex, al.tag or "INFO", NS:ColorizeClass(al.char.name, al.char.classFile))
+			tooltip:AddDoubleLine(left, al.message or "", 1, 1, 1, 0.82, 0.86, 0.92)
+		end
+		if #alerts > maxAlerts then
+			tooltip:AddLine(string.format("  |cff666d7a+ %d more alerts...|r", #alerts - maxAlerts))
+		end
+	end
+
+	tooltip:AddLine(" ")
+	tooltip:AddDoubleLine("|cffffffffLeft-Click:|r", "Toggle Window", 1, 1, 1, 0.72, 0.78, 0.86)
+	tooltip:AddDoubleLine("|cffffffffRight-Click:|r", (#alerts > 0) and string.format("Open Alerts (%d)", #alerts) or "Open Alerts", 1, 1, 1, 0.72, 0.78, 0.86)
+	tooltip:AddDoubleLine("|cffffffffMiddle / Shift-Click:|r", "Search Items", 1, 1, 1, 0.72, 0.78, 0.86)
+	tooltip:AddDoubleLine("|cffffffffCtrl + Right-Click:|r", "Open Settings", 1, 1, 1, 0.72, 0.78, 0.86)
+	if sessionEarned > 0 or sessionSpent > 0 then
+		tooltip:AddDoubleLine("|cffffffffAlt + Left-Click:|r", "Reset Session Gold", 1, 1, 1, 0.72, 0.78, 0.86)
+	end
+	if isMinimap then
+		tooltip:AddDoubleLine("|cffffffffRight-Drag:|r", "Move Minimap Button", 1, 1, 1, 0.55, 0.60, 0.68)
+	end
+end
+
+local function TryRegisterLDB()
+	if brokerObj then
+		NS:RefreshBrokerText()
+		return
+	end
+	if type(LibStub) ~= "table" or type(LibStub.GetLibrary) ~= "function" then return end
+
+	local LDB = LibStub:GetLibrary("LibDataBroker-1.1", true)
+	if not LDB or type(LDB.NewDataObject) ~= "function" then return end
+
+	local existing = LDB.GetDataObjectByName and LDB:GetDataObjectByName("AltTab")
+	if existing then
+		brokerObj = existing
+	else
+		local createdOk, obj = pcall(LDB.NewDataObject, LDB, "AltTab", {
+			type = "data source",
+			label = "AltTab",
+			text = "AltTab",
+			icon = "Interface\\Icons\\INV_Misc_Book_09",
+			iconCoords = { 0.08, 0.92, 0.08, 0.92 },
+			OnClick = function(frame, mouseBtn)
+				NS:HandleLauncherClick(mouseBtn, frame)
+			end,
+			OnTooltipShow = function(tooltip)
+				NS:PopulateLauncherTooltip(tooltip, false)
+			end,
+		})
+		if createdOk and obj then
+			brokerObj = obj
+		end
+	end
+
+	NS:RefreshBrokerText()
+end
+
 NS:On("DB_READY", function()
 	CreateMinimapButton()
+	NS:RefreshMinimapBadge()
+	TryRegisterLDB()
+end)
+
+NS:On("DATA_UPDATED", function()
+	NS:RefreshMinimapBadge()
+	NS:RefreshBrokerText()
+end)
+
+-- Catch LibDataBroker-1.1 the moment EllesmereUI (or any LDB provider) finishes loading, including on /reload
+NS:RegisterEvent("ADDON_LOADED", function()
+	if not brokerObj then
+		TryRegisterLDB()
+	end
+end)
+
+NS:RegisterEvent("PLAYER_LOGIN", function()
+	TryRegisterLDB()
+end)
+
+NS:RegisterEvent("PLAYER_ENTERING_WORLD", function()
+	TryRegisterLDB()
+	if NS.TryAttachMailPicker then
+		NS:TryAttachMailPicker()
+	end
+end)
+
+-- Send Mail "Alts" Recipient Dropdown Picker (zero-taint, shows professions & free bag space)
+local PROF_SHORT_LABELS = {
+	["alchemy"]        = "Alch",
+	["blacksmithing"]  = "BS",
+	["enchanting"]     = "Ench",
+	["engineering"]    = "Eng",
+	["herbalism"]      = "Herb",
+	["inscription"]    = "Insc",
+	["jewelcrafting"]  = "JC",
+	["leatherworking"] = "LW",
+	["mining"]         = "Mine",
+	["skinning"]       = "Skin",
+	["tailoring"]      = "Tail",
+}
+
+local mailPickerBtn = nil
+local mailPickerMenu = nil
+
+local function FormatAltMailMeta(char)
+	local profParts = {}
+	if char.professions then
+		for _, k in ipairs({ "prof1", "prof2" }) do
+			local p = char.professions[k]
+			if p and p.name then
+				local short = PROF_SHORT_LABELS[p.name:lower()] or p.name:sub(1, 4)
+				table.insert(profParts, short)
+			end
+		end
+	end
+	local free = char.bagFree
+	local freeCol = "|cff99a5b8"
+	if free ~= nil then
+		if free <= 4 then freeCol = "|cffeb4f4f"
+		elseif free <= 10 then freeCol = "|cffff9b42"
+		else freeCol = "|cff00d99b" end
+	end
+	local profStr = (#profParts > 0) and ("|cffb8c2d1" .. table.concat(profParts, "/") .. "|r") or ""
+	local freeStr = (free ~= nil and (char.bagSlots or 0) > 0) and string.format("%s%d free|r", freeCol, free) or ""
+	if profStr ~= "" and freeStr ~= "" then
+		return profStr .. " |cff555d6b·|r " .. freeStr
+	end
+	return (profStr ~= "") and profStr or freeStr
+end
+
+local function GetMailableAlts()
+	local all = NS:GetSortedCharacters("name", true, true)
+	local curGUID = NS:GetCurrentGUID()
+	local out = {}
+	for i = 1, #all do
+		local c = all[i]
+		if c.guid ~= curGUID and NS:IsSameFactionAndRuleset(c) then
+			table.insert(out, c)
+		end
+	end
+	return out
+end
+
+local function CloseMailPickerMenu()
+	if mailPickerMenu and mailPickerMenu:IsShown() then
+		mailPickerMenu:SetScript("OnUpdate", nil)
+		mailPickerMenu:Hide()
+	end
+end
+
+local function OpenMailPickerMenu()
+	if not mailPickerBtn then return end
+	if not mailPickerMenu then
+		local m = CreateFrame("Frame", "AltTabMailPickerMenu", UIParent)
+		m:SetFrameStrata("FULLSCREEN_DIALOG")
+		m:SetFrameLevel(120)
+		m:SetClampedToScreen(true)
+		m:EnableMouse(true)
+		NS:ApplySolidBG(m, Theme.BG_MAIN)
+		NS:ApplyBorder(m, Theme.BORDER_FOCUS, 1)
+
+		m.hdr = NS:CreateText(m, 10, Theme.ACCENT, "LEFT")
+		m.hdr:SetPoint("TOPLEFT", m, "TOPLEFT", 10, -8)
+		m.hdr:SetText("SEND TO ALT")
+
+		local div = m:CreateTexture(nil, "BORDER")
+		div:SetTexture("Interface\\Buttons\\WHITE8x8")
+		div:SetVertexColor(Theme.BORDER_SUBTLE[1], Theme.BORDER_SUBTLE[2], Theme.BORDER_SUBTLE[3], Theme.BORDER_SUBTLE[4])
+		div:SetPoint("TOPLEFT", m, "TOPLEFT", 8, -24)
+		div:SetPoint("TOPRIGHT", m, "TOPRIGHT", -8, -24)
+		div:SetHeight(1)
+
+		m.emptyFS = NS:CreateText(m, 11, Theme.TEXT_MUTED, "CENTER")
+		m.emptyFS:SetPoint("CENTER", m, "CENTER", 0, -8)
+		m.emptyFS:SetText("Log onto another same-faction alt once to list them here.")
+		m.emptyFS:Hide()
+
+		m.scrollWrap = NS:CreateScrollContainer(m)
+		m.scrollWrap:SetPoint("TOPLEFT", m, "TOPLEFT", 4, -27)
+		m.scrollWrap:SetPoint("BOTTOMRIGHT", m, "BOTTOMRIGHT", -2, 4)
+		m.rows = {}
+		m:Hide()
+		mailPickerMenu = m
+	end
+
+	local m = mailPickerMenu
+	if m:IsShown() then
+		CloseMailPickerMenu()
+		return
+	end
+
+	local alts = GetMailableAlts()
+	for _, r in ipairs(m.rows) do r:Hide() end
+
+	local menuW = 290
+	local rowH = 24
+	if #alts == 0 then
+		m.emptyFS:Show()
+		m.scrollWrap:Hide()
+		m:SetSize(menuW, 74)
+	else
+		m.emptyFS:Hide()
+		m.scrollWrap:Show()
+		local y = 0
+		for i, alt in ipairs(alts) do
+			local row = m.rows[i]
+			if not row then
+				row = CreateFrame("Button", nil, m.scrollWrap.content)
+				row:SetHeight(rowH)
+				row.bg = NS:ApplySolidBG(row, Theme.BG_ROW_ALT)
+				row.nameFS = NS:CreateText(row, 11, Theme.TEXT_PRIMARY, "LEFT")
+				row.nameFS:SetPoint("LEFT", row, "LEFT", 8, 0)
+				row.metaFS = NS:CreateText(row, 10, Theme.TEXT_MUTED, "RIGHT")
+				row.metaFS:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+				m.rows[i] = row
+			end
+			row:ClearAllPoints()
+			row:SetPoint("TOPLEFT", m.scrollWrap.content, "TOPLEFT", 0, -y)
+			row:SetPoint("TOPRIGHT", m.scrollWrap.content, "TOPRIGHT", 0, -y)
+
+			local baseAlpha = (i % 2 == 0) and 0.50 or 0.18
+			row.bg:SetVertexColor(Theme.BG_ROW_ALT[1], Theme.BG_ROW_ALT[2], Theme.BG_ROW_ALT[3], baseAlpha)
+			row.nameFS:SetText(NS:ColorizeClass(alt.name, alt.classFile))
+			row.metaFS:SetText(FormatAltMailMeta(alt))
+
+			row:SetScript("OnEnter", function(self)
+				self.bg:SetVertexColor(Theme.BG_ROW_HOVER[1], Theme.BG_ROW_HOVER[2], Theme.BG_ROW_HOVER[3], 0.90)
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				GameTooltip:AddDoubleLine(NS:ColorizeClass(alt.name, alt.classFile), string.format("Lv %d %s", alt.level or 1, alt.className or ""))
+				if alt.bagSlots and alt.bagSlots > 0 then
+					GameTooltip:AddDoubleLine("Free Bag Slots:", string.format("%d / %d", alt.bagFree or 0, alt.bagSlots), 0.70, 0.76, 0.84, 1, 1, 1)
+				end
+				local mailCount = alt.mails and #alt.mails or 0
+				if mailCount > 0 then
+					GameTooltip:AddDoubleLine("Current Inbox:", tostring(mailCount) .. (mailCount == 1 and " mail" or " mails"), 0.70, 0.76, 0.84, 0.0, 0.85, 0.61)
+				end
+				if alt.professions then
+					local addedHeader = false
+					for _, pKey in ipairs({ "prof1", "prof2", "firstAid", "cooking" }) do
+						local p = alt.professions[pKey]
+						if p and p.name and (p.rank or 0) > 0 then
+							if not addedHeader then
+								GameTooltip:AddLine(" ")
+								GameTooltip:AddLine("Professions:", 0.0, 0.85, 0.61)
+								addedHeader = true
+							end
+							GameTooltip:AddDoubleLine("  " .. p.name, string.format("%d / %d", p.rank or 0, p.maxRank or 0), 0.88, 0.91, 0.95, 1, 0.84, 0.25)
+						end
+					end
+				end
+				GameTooltip:Show()
+			end)
+			row:SetScript("OnLeave", function(self)
+				self.bg:SetVertexColor(Theme.BG_ROW_ALT[1], Theme.BG_ROW_ALT[2], Theme.BG_ROW_ALT[3], baseAlpha)
+				GameTooltip:Hide()
+			end)
+			row:SetScript("OnClick", function()
+				GameTooltip:Hide()
+				CloseMailPickerMenu()
+				if _G.SendMailNameEditBox and _G.SendMailNameEditBox.SetText then
+					_G.SendMailNameEditBox:SetText(alt.name or "")
+				end
+			end)
+
+			row:Show()
+			y = y + rowH
+		end
+
+		local visibleRows = math.min(#alts, 11)
+		local listH = visibleRows * rowH
+		m:SetSize(menuW, 33 + listH)
+		m.scrollWrap:UpdateScroll(y)
+	end
+
+	m:ClearAllPoints()
+	m:SetPoint("TOPRIGHT", mailPickerBtn, "BOTTOMRIGHT", 0, -3)
+	m:SetScript("OnUpdate", function(self)
+		if not mailPickerBtn:IsVisible() then
+			CloseMailPickerMenu()
+			return
+		end
+		if IsMouseButtonDown("LeftButton") or IsMouseButtonDown("RightButton") then
+			if not self:IsMouseOver() and not mailPickerBtn:IsMouseOver() then
+				CloseMailPickerMenu()
+			end
+		end
+	end)
+	m:Show()
+end
+
+function NS:UpdateMailPickerVisibility()
+	if not mailPickerBtn then
+		if AltTabDB and AltTabDB.settings and AltTabDB.settings.showMailPicker ~= false then
+			NS:TryAttachMailPicker()
+		end
+		return
+	end
+	local show = not (AltTabDB and AltTabDB.settings and AltTabDB.settings.showMailPicker == false)
+	mailPickerBtn:SetShown(show)
+	if not show then
+		CloseMailPickerMenu()
+	end
+end
+
+function NS:TryAttachMailPicker()
+	if mailPickerBtn then
+		NS:UpdateMailPickerVisibility()
+		return
+	end
+	local sendFrame = _G.SendMailFrame
+	local nameBox = _G.SendMailNameEditBox
+	if not sendFrame or not nameBox then return end
+
+	-- Child of SendMailFrame with zero OnShow/OnHide scripts so Blizzard's secure mail flow is untouched
+	local btn = CreateFrame("Button", nil, sendFrame)
+	btn:SetSize(44, 18)
+	btn:SetPoint("RIGHT", nameBox, "RIGHT", -3, 0)
+	btn:SetFrameLevel((nameBox:GetFrameLevel() or 5) + 4)
+	btn.bg = NS:ApplySolidBG(btn, Theme.BG_CARD)
+	btn.border = NS:ApplyBorder(btn, Theme.BORDER)
+	btn.label = NS:CreateText(btn, 10, Theme.ACCENT, "CENTER")
+	btn.label:SetPoint("CENTER", 0, 0)
+	btn.label:SetText("Alts v")
+
+	btn:SetScript("OnEnter", function(self)
+		self.bg:SetVertexColor(Theme.BG_ROW_HOVER[1], Theme.BG_ROW_HOVER[2], Theme.BG_ROW_HOVER[3], 0.95)
+		self.border:SetColor(Theme.BORDER_FOCUS)
+	end)
+	btn:SetScript("OnLeave", function(self)
+		self.bg:SetVertexColor(Theme.BG_CARD[1], Theme.BG_CARD[2], Theme.BG_CARD[3], Theme.BG_CARD[4])
+		self.border:SetColor(Theme.BORDER)
+	end)
+	btn:SetScript("OnClick", function()
+		OpenMailPickerMenu()
+	end)
+
+	mailPickerBtn = btn
+	NS:UpdateMailPickerVisibility()
+end
+
+NS:RegisterEvent("MAIL_SHOW", function()
+	NS:TryAttachMailPicker()
+end)
+
+NS:RegisterEvent("MAIL_CLOSED", function()
+	CloseMailPickerMenu()
 end)

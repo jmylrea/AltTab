@@ -93,10 +93,15 @@ end
 function Page:Create(parent)
 	local f = CreateFrame("Frame", nil, parent)
 
+	local scrollWrap = NS:CreateScrollContainer(f)
+	scrollWrap:SetAllPoints(f)
+	local content = scrollWrap.content
+	f.scrollWrap = scrollWrap
+
 	-- 1. Appearance / Theme Card
-	local themeCard = CreateSectionCard(f, "Appearance & Theme", "Choose between AltTab's modern dark look and WoW Forever's native Blizzard portrait frame")
-	themeCard:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
-	themeCard:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, 0)
+	local themeCard = CreateSectionCard(content, "Appearance & Theme", "Choose between AltTab's modern dark look and WoW Forever's native Blizzard portrait frame")
+	themeCard:SetPoint("TOPLEFT", content, "TOPLEFT", 0, 0)
+	themeCard:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, 0)
 	themeCard:SetHeight(178)
 
 	f.blizzBtn = CreateThemeChoiceCard(
@@ -136,16 +141,27 @@ function Page:Create(parent)
 	f.reloadBtn:Hide()
 
 	-- 2. Interface & Behavior Card
-	local uiCard = CreateSectionCard(f, "Interface & Behavior", "Toggle minimap icon, item tooltips, and window layout")
+	local uiCard = CreateSectionCard(content, "Interface & Behavior", "Configure DataBar broker display, minimap icon & badge, mailbox picker, and item tooltips")
 	uiCard:SetPoint("TOPLEFT", themeCard, "BOTTOMLEFT", 0, -12)
 	uiCard:SetPoint("TOPRIGHT", themeCard, "BOTTOMRIGHT", 0, -12)
-	uiCard:SetHeight(206)
+	uiCard:SetHeight(406)
+
+	f.brokerRow = CreateSettingRow(
+		uiCard, -58,
+		"DataBar / Broker Text",
+		"Choose what AltTab displays inline on EllesmereUI DataBars and LibDataBroker bars",
+		"Gold + Alerts", 124,
+		function()
+			if NS.CycleBrokerTextMode then NS:CycleBrokerTextMode() end
+			Page:Refresh()
+		end
+	)
 
 	f.minimapRow = CreateSettingRow(
-		uiCard, -58,
+		uiCard, -108,
 		"Minimap Button",
-		"Show or hide the AltTab launcher icon around your minimap (use /at or /alttab anytime)",
-		"Shown", 110,
+		"Show or hide the AltTab launcher icon around your minimap (use /at or DataBar anytime)",
+		"Shown", 124,
 		function()
 			AltTabDB.settings.showMinimap = not AltTabDB.settings.showMinimap
 			if NS.UpdateMinimapVisibility then NS:UpdateMinimapVisibility() end
@@ -153,27 +169,64 @@ function Page:Create(parent)
 		end
 	)
 
+	f.badgeRow = CreateSettingRow(
+		uiCard, -158,
+		"Minimap Alert Badge",
+		"Show a colored badge dot on the minimap icon when expiring mail, repair, or ready cooldown alerts exist",
+		"Enabled", 124,
+		function()
+			AltTabDB.settings.showMinimapBadge = not AltTabDB.settings.showMinimapBadge
+			if NS.RefreshMinimapBadge then NS:RefreshMinimapBadge() end
+			Page:Refresh()
+		end
+	)
+
+	f.mailPickerRow = CreateSettingRow(
+		uiCard, -208,
+		"Mailbox \"Alts\" Picker",
+		"Show an Alts recipient dropdown inside WoW's Send Mail \"To:\" box with professions and free bag space",
+		"Enabled", 124,
+		function()
+			AltTabDB.settings.showMailPicker = not AltTabDB.settings.showMailPicker
+			if NS.UpdateMailPickerVisibility then NS:UpdateMailPickerVisibility() end
+			Page:Refresh()
+		end
+	)
+
 	f.tooltipRow = CreateSettingRow(
-		uiCard, -108,
+		uiCard, -258,
 		"Item & Recipe Tooltips",
 		"Show alt item counts and recipe learning status when hovering items",
-		"Enabled", 110,
+		"Enabled", 124,
 		function()
 			AltTabDB.settings.showTooltips = not AltTabDB.settings.showTooltips
 			Page:Refresh()
 		end
 	)
 
+	f.skillUpTooltipRow = CreateSettingRow(
+		uiCard, -308,
+		"Skill-Up Material Tooltips",
+		"Show which alts can gain profession skill-ups when hovering cloth, ore, herbs, and crafting materials",
+		"Enabled", 124,
+		function()
+			AltTabDB.settings.showSkillUpTooltips = not AltTabDB.settings.showSkillUpTooltips
+			Page:Refresh()
+		end
+	)
+
 	f.resetPosRow = CreateSettingRow(
-		uiCard, -158,
+		uiCard, -358,
 		"Window Position & Size",
 		"Re-center the AltTab window and restore default dimensions (1040 x 660)",
-		"Reset Window", 110,
+		"Reset Window", 124,
 		function()
 			if NS.ResetWindowLayout then NS:ResetWindowLayout() end
 			NS:Print("Window position and size reset to default.")
 		end
 	)
+
+	scrollWrap:UpdateScroll(602)
 
 	self.ui = f
 	return f
@@ -191,13 +244,40 @@ function Page:Refresh()
 	f.reloadNotice:SetShown(pendingReload)
 	f.reloadBtn:SetShown(pendingReload)
 
+	if f.brokerRow then
+		f.brokerRow.btn:SetActive(true)
+		f.brokerRow.btn.label:SetText((NS.GetBrokerTextModeLabel and NS:GetBrokerTextModeLabel()) or "Gold + Alerts")
+	end
+
 	local showMap = AltTabDB.settings.showMinimap ~= false
 	f.minimapRow.btn:SetActive(showMap)
 	f.minimapRow.btn.label:SetText(showMap and "Shown" or "Hidden")
 
+	if f.badgeRow then
+		local showBadge = AltTabDB.settings.showMinimapBadge ~= false
+		f.badgeRow.btn:SetActive(showBadge)
+		f.badgeRow.btn.label:SetText(showBadge and "Enabled" or "Disabled")
+	end
+
+	if f.mailPickerRow then
+		local showMailBtn = AltTabDB.settings.showMailPicker ~= false
+		f.mailPickerRow.btn:SetActive(showMailBtn)
+		f.mailPickerRow.btn.label:SetText(showMailBtn and "Enabled" or "Disabled")
+	end
+
 	local showTT = AltTabDB.settings.showTooltips ~= false
 	f.tooltipRow.btn:SetActive(showTT)
 	f.tooltipRow.btn.label:SetText(showTT and "Enabled" or "Disabled")
+
+	if f.skillUpTooltipRow then
+		local showSkillTT = AltTabDB.settings.showSkillUpTooltips ~= false
+		f.skillUpTooltipRow.btn:SetActive(showSkillTT)
+		f.skillUpTooltipRow.btn.label:SetText(showSkillTT and "Enabled" or "Disabled")
+	end
+
+	if f.scrollWrap then
+		f.scrollWrap:UpdateScroll(602)
+	end
 end
 
 NS:RegisterPage("settings", Page)

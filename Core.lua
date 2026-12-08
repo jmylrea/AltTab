@@ -1,7 +1,7 @@
 local addonName, NS = ...
 _G[addonName] = NS
 
-NS.Version = "0.5.0"
+NS.Version = "1.0.0"
 NS.Name = addonName
 NS.Pages = {}
 NS.Callbacks = {}
@@ -260,6 +260,61 @@ function NS:FormatMoney(copper)
 	end
 end
 
+function NS:RecordSessionMoney(currentMoney)
+	if type(currentMoney) ~= "number" then return end
+	if NS.sessionLastMoney == nil then
+		NS.sessionStartMoney = currentMoney
+		NS.sessionLastMoney = currentMoney
+		NS.sessionEarned = 0
+		NS.sessionSpent = 0
+		return
+	end
+	local diff = currentMoney - NS.sessionLastMoney
+	if diff > 0 then
+		NS.sessionEarned = (NS.sessionEarned or 0) + diff
+	elseif diff < 0 then
+		NS.sessionSpent = (NS.sessionSpent or 0) + (-diff)
+	end
+	NS.sessionLastMoney = currentMoney
+end
+
+function NS:ResetSessionMoney()
+	local cur = (type(GetMoney) == "function" and GetMoney()) or NS.sessionLastMoney or 0
+	NS.sessionStartMoney = cur
+	NS.sessionLastMoney = cur
+	NS.sessionEarned = 0
+	NS.sessionSpent = 0
+	NS:Fire("DATA_UPDATED")
+end
+
+function NS:GetSessionMoneyStats()
+	local earned = NS.sessionEarned or 0
+	local spent = NS.sessionSpent or 0
+	return (earned - spent), earned, spent
+end
+
+function NS:GetSessionMoneyDelta()
+	local net = NS:GetSessionMoneyStats()
+	return net
+end
+
+function NS:FormatMoneyShort(copper)
+	copper = math.floor(copper or 0)
+	local gold = math.floor(copper / 10000)
+	local silver = math.floor((copper % 10000) / 100)
+	if gold >= 10000 then
+		return string.format("|cffffd700%.1fk|rg", gold / 1000)
+	elseif gold >= 100 then
+		return string.format("|cffffd700%s|rg", BreakUpLargeNumbers(gold))
+	elseif gold > 0 then
+		return string.format("|cffffd700%d|rg |cffc7c7cf%d|rs", gold, silver)
+	elseif silver > 0 then
+		return string.format("|cffc7c7cf%d|rs", silver)
+	else
+		return string.format("|cffeda55f%d|rc", copper % 100)
+	end
+end
+
 function NS:FormatMoneyCompact(copper)
 	copper = math.floor(copper or 0)
 	local gold = math.floor(copper / 10000)
@@ -327,6 +382,278 @@ function NS:GetDurabilityColorHex(pct, brokenCount)
 	end
 end
 
+function NS:AreSameMailPool(charA, charB)
+	if not charA or not charB then return false end
+	if charA.faction and charB.faction and charA.faction ~= charB.faction then return false end
+	local sA = GetServerIDFromGUID(charA.guid)
+	local sB = GetServerIDFromGUID(charB.guid)
+	if sA and sB and sA ~= sB then return false end
+	if charA.ruleset and charB.ruleset and charA.ruleset ~= charB.ruleset then return false end
+	return true
+end
+
+-- Common vendor crafting consumables excluded from material tooltips & supply bottlenecks
+NS.VENDOR_CRAFTING_REAGENTS = {
+	-- Threads
+	[2320] = true, [2321] = true, [4291] = true, [8343] = true, [14341] = true,
+	-- Dyes & Bleach
+	[2324] = true, [2325] = true, [2604] = true, [2605] = true, [4340] = true,
+	[4341] = true, [4342] = true, [6260] = true, [6261] = true, [10290] = true,
+	-- Vials
+	[3371] = true, [3372] = true, [8925] = true, [18256] = true,
+	-- Flux & Coal
+	[2880] = true, [3466] = true, [3857] = true, [18567] = true,
+	-- Spices, Vendor Salt, Wood, Water, Milk
+	[2678] = true, [2692] = true, [3713] = true, [4289] = true,
+	[4470] = true, [11291] = true, [159] = true, [1179] = true,
+}
+
+-- Raw cloth <-> Tailoring bolt equivalence so raw cloth counts toward Tailor bolt recipes
+NS.RAW_CLOTH_TO_BOLT = {
+	[2589]  = { boltID = 2996,  mult = 2, rawName = "Linen Cloth" },
+	[2592]  = { boltID = 2997,  mult = 3, rawName = "Wool Cloth" },
+	[4306]  = { boltID = 4305,  mult = 4, rawName = "Silk Cloth" },
+	[4338]  = { boltID = 4339,  mult = 5, rawName = "Mageweave Cloth" },
+	[14047] = { boltID = 14048, mult = 5, rawName = "Runecloth" },
+}
+
+NS.BOLT_TO_RAW_CLOTH = {
+	[2996]  = { rawID = 2589,  mult = 2 },
+	[2997]  = { rawID = 2592,  mult = 3 },
+	[4305]  = { rawID = 4306,  mult = 4 },
+	[4339]  = { rawID = 4338,  mult = 5 },
+	[14048] = { rawID = 14047, mult = 5 },
+}
+
+NS.GATHERING_NO_RECIPES = {
+	["herbalism"] = true,
+	["skinning"]  = true,
+	["fishing"]   = true,
+}
+
+NS.RECIPE_DIFF_HEX = {
+	[1] = "ff8040", -- Orange (Optimal)
+	[2] = "ffd200", -- Yellow (Medium)
+	[3] = "40bf40", -- Green (Easy)
+}
+
+function NS:CountCraftingItemOnChar(char, targetID)
+	if not char or not targetID then return 0 end
+	local count = 0
+	if char.bags then
+		for _, bag in pairs(char.bags) do
+			if bag.slots then
+				for _, it in pairs(bag.slots) do
+					if it.id == targetID then count = count + (it.count or 1) end
+				end
+			end
+		end
+	end
+	if char.bank then
+		for _, bag in pairs(char.bank) do
+			if bag.slots then
+				for _, it in pairs(bag.slots) do
+					if it.id == targetID then count = count + (it.count or 1) end
+				end
+			end
+		end
+	end
+	if char.mails then
+		for _, m in ipairs(char.mails) do
+			if m.attachments then
+				for _, att in ipairs(m.attachments) do
+					if att.id == targetID then count = count + (att.count or 1) end
+				end
+			end
+		end
+	end
+	return count
+end
+
+local function GetEffectiveReagentCounts(targetChar, itemID, poolChars)
+	local here = NS:CountCraftingItemOnChar(targetChar, itemID)
+	local others = 0
+	for i = 1, #poolChars do
+		local c = poolChars[i]
+		if c.guid ~= targetChar.guid then
+			others = others + NS:CountCraftingItemOnChar(c, itemID)
+		end
+	end
+	local boltConv = NS.BOLT_TO_RAW_CLOTH[itemID]
+	if boltConv then
+		local rawHere = NS:CountCraftingItemOnChar(targetChar, boltConv.rawID)
+		local rawOthers = 0
+		for i = 1, #poolChars do
+			local c = poolChars[i]
+			if c.guid ~= targetChar.guid then
+				rawOthers = rawOthers + NS:CountCraftingItemOnChar(c, boltConv.rawID)
+			end
+		end
+		here = here + math.floor(rawHere / boltConv.mult)
+		local totalEquiv = here + others + math.floor(((rawHere % boltConv.mult) + rawOthers) / boltConv.mult)
+		others = math.max(0, totalEquiv - here)
+	end
+	return here, others
+end
+
+local function FormatReagentSummary(reagents)
+	if not reagents or #reagents == 0 then return "" end
+	local filtered = {}
+	for i = 1, #reagents do
+		local r = reagents[i]
+		if not (r.id and NS.VENDOR_CRAFTING_REAGENTS[r.id]) then
+			table.insert(filtered, r)
+		end
+	end
+	local useList = (#filtered > 0) and filtered or reagents
+	local parts = {}
+	local maxShow = math.min(#useList, 2)
+	for i = 1, maxShow do
+		local r = useList[i]
+		local rName = r.name
+		if (not rName or rName == "") and r.id then
+			rName = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(r.id))
+				or (C_Item and C_Item.GetItemInfo and select(1, C_Item.GetItemInfo(r.id)))
+			if rName and rName ~= "" then r.name = rName end
+		end
+		rName = rName or ("Item #" .. tostring(r.id or "?"))
+		table.insert(parts, string.format("%dx %s", r.count or 1, rName))
+	end
+	if #useList > maxShow then
+		table.insert(parts, string.format("+%d", #useList - maxShow))
+	end
+	return table.concat(parts, ", ")
+end
+
+local function ComputeRecipeCraftSupply(targetChar, reagents, poolChars)
+	if not reagents or #reagents == 0 then return nil, nil end
+	local filtered = {}
+	for i = 1, #reagents do
+		local r = reagents[i]
+		if r.id and not NS.VENDOR_CRAFTING_REAGENTS[r.id] then
+			table.insert(filtered, r)
+		end
+	end
+	local useList = (#filtered > 0) and filtered or reagents
+	local minHere, minTotal
+	for i = 1, #useList do
+		local r = useList[i]
+		if r.id then
+			local need = math.max(1, r.count or 1)
+			local here, others = GetEffectiveReagentCounts(targetChar, r.id, poolChars)
+			local cHere = math.floor(here / need)
+			local cTotal = math.floor((here + others) / need)
+			if minHere == nil or cHere < minHere then minHere = cHere end
+			if minTotal == nil or cTotal < minTotal then minTotal = cTotal end
+		end
+	end
+	if minHere == nil then return nil, nil end
+	return minHere, math.max(0, (minTotal or 0) - minHere)
+end
+
+function NS:AddProfessionProgressionToTooltip(tooltip, char, prof, skipHeader)
+	if not tooltip or not char or not prof or not prof.name then return false end
+	local rank = prof.rank or 0
+	local maxRank = prof.maxRank or 75
+	local profKey = prof.name:lower()
+	local accentHex = (NS.Theme and NS.Theme.ACCENT_HEX) or "ffd100"
+
+	local rankHex = (rank >= 300 and "00d99b")
+		or (rank >= 225 and "ffd740")
+		or (rank >= 150 and "ff9b42")
+		or (rank >= 75 and "eb4f4f")
+		or "99a5b8"
+
+	if not skipHeader then
+		tooltip:AddDoubleLine(
+			string.format("|cff%s%s|r", accentHex, prof.name),
+			string.format("|cff%s%d|r |cff8892a4/ %d|r", rankHex, rank, maxRank),
+			1, 1, 1, 1, 1, 1
+		)
+	end
+
+	if rank >= 300 then
+		tooltip:AddLine("Profession maxed (300 / 300)!", 0.0, 0.85, 0.61)
+		return true
+	end
+
+	if maxRank > 0 and maxRank < 300 then
+		if rank >= maxRank then
+			tooltip:AddLine(string.format("Skill capped (%d / %d) — train next tier / book first!", rank, maxRank), 0.95, 0.32, 0.32)
+		elseif (maxRank - rank) <= 15 then
+			tooltip:AddLine(string.format("Approaching cap (%d / %d) — train next tier soon", rank, maxRank), 1.0, 0.84, 0.25)
+		end
+	end
+
+	if NS.GATHERING_NO_RECIPES[profKey] then
+		tooltip:AddLine("Gathering skill — advances in skill-appropriate zones.", 0.65, 0.70, 0.78)
+		return true
+	end
+
+	local recData = char.skillUpRecipes and char.skillUpRecipes[profKey]
+	if not recData then
+		tooltip:AddLine(" ")
+		tooltip:AddLine(string.format("Open %s once on this character to scan skill-up recipes.", prof.name), 0.62, 0.68, 0.76, true)
+		return true
+	end
+
+	local list = recData.list or {}
+	if #list == 0 then
+		tooltip:AddLine(" ")
+		tooltip:AddLine("No learned skill-up recipes left — visit a trainer or learn new patterns!", 1.0, 0.70, 0.28, true)
+		return true
+	end
+
+	local allChars = NS:GetSortedCharacters("name", true, true)
+	local poolChars = {}
+	for i = 1, #allChars do
+		if NS:AreSameMailPool(char, allChars[i]) then
+			table.insert(poolChars, allChars[i])
+		end
+	end
+
+	tooltip:AddLine(" ")
+	tooltip:AddDoubleLine("Known Skill-Up Recipes", "|cff8892a4Crafts Available|r", 0.75, 0.80, 0.88, 1, 1, 1)
+
+	local maxShow = math.min(#list, 8)
+	for i = 1, maxShow do
+		local rec = list[i]
+		local dHex = NS.RECIPE_DIFF_HEX[rec.diff] or "ffd200"
+		local reagText = FormatReagentSummary(rec.reagents)
+		local left = string.format("  |cff%s%s|r", dHex, rec.name or "Recipe")
+		if reagText ~= "" then
+			left = left .. string.format("  |cff8892a4(%s)|r", reagText)
+		end
+
+		local hereCrafts, altCrafts = ComputeRecipeCraftSupply(char, rec.reagents, poolChars)
+		local right
+		if hereCrafts == nil then
+			right = "|cff666d7a--|r"
+		elseif hereCrafts > 0 and altCrafts > 0 then
+			right = string.format("|cff00d99b%d here|r |cff666d7a·|r |cffffd740+%d alts|r", hereCrafts, altCrafts)
+		elseif hereCrafts > 0 then
+			right = string.format("|cff00d99b%d here|r", hereCrafts)
+		elseif altCrafts > 0 then
+			right = string.format("|cffffd740%d on alts|r", altCrafts)
+		else
+			right = "|cff666d7a0 mats|r"
+		end
+
+		tooltip:AddDoubleLine(left, right, 1, 1, 1, 1, 1, 1)
+	end
+
+	if #list > maxShow then
+		tooltip:AddLine(string.format("  |cff666d7a+ %d more skill-up recipes...|r", #list - maxShow))
+	end
+
+	return true
+end
+
+function NS:GetActiveAuctionCount(char)
+	if not char or not char.auctions then return 0 end
+	return #char.auctions
+end
+
 function NS:GetActiveLockoutCount(char, now)
 	if not char or not char.lockouts then return 0 end
 	now = now or time()
@@ -383,6 +710,8 @@ local function GetCharacterSortValue(char, sortKey, now, curGUID, maxLevel)
 		return p.rank
 	elseif sortKey == "mails" then
 		return char.mails and #char.mails or 0
+	elseif sortKey == "auctions" then
+		return NS:GetActiveAuctionCount(char)
 	elseif sortKey == "quests" then
 		return char.quests and #char.quests or 0
 	elseif sortKey == "lockouts" then
@@ -713,12 +1042,16 @@ NS:RegisterEvent("ADDON_LOADED", function(_, loadedName)
 	AltTabDB.settings = AltTabDB.settings or {}
 	if AltTabDB.settings.minimapAngle == nil then AltTabDB.settings.minimapAngle = 215 end
 	if AltTabDB.settings.showMinimap == nil then AltTabDB.settings.showMinimap = true end
+	if AltTabDB.settings.showMinimapBadge == nil then AltTabDB.settings.showMinimapBadge = true end
 	if AltTabDB.settings.showTooltips == nil then AltTabDB.settings.showTooltips = true end
+	if AltTabDB.settings.showSkillUpTooltips == nil then AltTabDB.settings.showSkillUpTooltips = true end
+	if AltTabDB.settings.showMailPicker == nil then AltTabDB.settings.showMailPicker = true end
 	if AltTabDB.settings.theme == nil then AltTabDB.settings.theme = "blizzard" end
 	if AltTabDB.settings.windowWidth == nil then AltTabDB.settings.windowWidth = 1040 end
 	if AltTabDB.settings.windowHeight == nil then AltTabDB.settings.windowHeight = 660 end
 	if AltTabDB.settings.sortKey == nil then AltTabDB.settings.sortKey = "level" end
 	if AltTabDB.settings.sortAsc == nil then AltTabDB.settings.sortAsc = false end
+	if AltTabDB.settings.brokerTextMode == nil then AltTabDB.settings.brokerTextMode = "alerts_gold" end
 	if NS.ApplyTheme then NS:ApplyTheme(AltTabDB.settings.theme) end
 	NS:Fire("DB_READY")
 end)

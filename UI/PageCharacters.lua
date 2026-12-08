@@ -441,6 +441,7 @@ function Page:Create(parent)
 		{ id = "milestones", label = "Milestones",     w = 76 },
 		{ id = "quests",     label = "Quests",         w = 58 },
 		{ id = "mails",      label = "Mailbox",        w = 62 },
+		{ id = "auctions",   label = "Auctions",       w = 64 },
 	}
 	local sx = 0
 	for _, st in ipairs(subTabs) do
@@ -1250,9 +1251,10 @@ function Page:Refresh(arg)
 				r:SetPoint("TOPLEFT", f.scrollWrap.content, "TOPLEFT", 0, -y)
 				r:SetPoint("TOPRIGHT", f.scrollWrap.content, "TOPRIGHT", 0, -y)
 				r.bg:SetVertexColor(Theme.BG_ROW_ALT[1], Theme.BG_ROW_ALT[2], Theme.BG_ROW_ALT[3], (i % 2 == 0) and 0.5 or 0.2)
+				local transitTag = m.inTransit and "|cff00d99b[In Transit]|r " or ""
 				local moneyStr = (m.money and m.money > 0) and ("  " .. NS:FormatMoney(m.money)) or ""
 				local attStr = (m.attachments and #m.attachments > 0) and ("  |cff00d99b[" .. #m.attachments .. " items]|r") or ""
-				r.left:SetText(string.format("%s |cff666d7afrom %s|r%s%s", m.subject, m.sender, moneyStr, attStr))
+				r.left:SetText(string.format("%s%s |cff666d7afrom %s|r%s%s", transitTag, m.subject, m.sender, moneyStr, attStr))
 				local rem = (m.expiresAt or 0) - time()
 				r.right:SetText(rem > 0 and ("Expires: " .. NS:FormatDuration(rem)) or "|cffeb4f4fExpired|r")
 				local firstAtt = m.attachments and m.attachments[1]
@@ -1279,6 +1281,78 @@ function Page:Refresh(arg)
 						NS:HandleItemClick(firstAtt.link, firstAtt.id)
 					end)
 				end
+				r:Show()
+				y = y + 27
+			end
+		end
+
+	elseif currentSubTab == "auctions" then
+		local auctions = char.auctions or {}
+		if #auctions == 0 then
+			hIdx = hIdx + 1
+			local h = GetHeaderFS(f, hIdx)
+			h:ClearAllPoints()
+			h:SetPoint("TOPLEFT", f.scrollWrap.content, "TOPLEFT", 2, -y)
+			if char.auctionsLastChecked then
+				h:SetText("No active auctions posted on this character.")
+			else
+				h:SetText("No auctions recorded yet. Open the Auction House on this character to scan posted listings.")
+			end
+			h:Show()
+			y = y + 28
+		else
+			hIdx = hIdx + 1
+			local h = GetHeaderFS(f, hIdx)
+			h:ClearAllPoints()
+			h:SetPoint("TOPLEFT", f.scrollWrap.content, "TOPLEFT", 2, -y)
+			local checkedNote = char.auctionsLastChecked and ("  |cff99a5b8(checked " .. NS:FormatTimeAgo(char.auctionsLastChecked) .. ")|r") or ""
+			h:SetText(string.format("Posted Auctions  |cff99a5b8(%d active)|r%s", #auctions, checkedNote))
+			h:Show()
+			y = y + 24
+
+			local now = time()
+			for i, auc in ipairs(auctions) do
+				rIdx = rIdx + 1
+				local r = GetListRow(f, rIdx)
+				r:ClearAllPoints()
+				r:SetPoint("TOPLEFT", f.scrollWrap.content, "TOPLEFT", 0, -y)
+				r:SetPoint("TOPRIGHT", f.scrollWrap.content, "TOPRIGHT", 0, -y)
+				r.bg:SetVertexColor(Theme.BG_ROW_ALT[1], Theme.BG_ROW_ALT[2], Theme.BG_ROW_ALT[3], (i % 2 == 0) and 0.50 or 0.20)
+
+				local name, fullLink, quality, _, _, _, _, _, _, icon = C_Item.GetItemInfo(auc.link or auc.id)
+				name = name or auc.name or (auc.id and C_Item.GetItemNameByID and C_Item.GetItemNameByID(auc.id)) or ("Item #" .. tostring(auc.id or "?"))
+				fullLink = auc.link or fullLink
+				quality = quality or auc.quality or 1
+				icon = auc.icon or icon or (auc.id and C_Item.GetItemIconByID and C_Item.GetItemIconByID(auc.id))
+
+				local _, _, _, qHex = C_Item.GetItemQualityColor(quality)
+				local iconTag = icon and string.format("|T%s:15:15:0:0:64:64:4:60:4:60|t  ", tostring(icon)) or ""
+				local countTag = ((auc.count or 1) > 1) and string.format("  |cff99a5b8x%d|r", auc.count) or ""
+				local coloredName = qHex and ("|c" .. qHex .. name .. "|r") or ("|cffffffff" .. name .. "|r")
+				r.left:SetText(iconTag .. coloredName .. countTag)
+
+				local price = (auc.buyout and auc.buyout > 0 and auc.buyout) or (auc.bid and auc.bid > 0 and auc.bid) or 0
+				local priceStr = (price > 0) and (NS:FormatMoney(price) .. "  |cff666d7a·|r  ") or ""
+				local rem = (auc.expiresAt or 0) - now
+				local timeStr = (rem > 0) and ("|cff99a5b8<" .. NS:FormatDuration(rem) .. "|r") or "|cffff9b42Check Mail|r"
+				r.right:SetText(priceStr .. timeStr)
+
+				r:SetScript("OnEnter", function(self)
+					if fullLink or auc.id then
+						GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+						if fullLink then
+							GameTooltip:SetHyperlink(fullLink)
+						else
+							GameTooltip:SetHyperlink("item:" .. auc.id .. ":0:0:0:0:0:0:0")
+						end
+						GameTooltip:Show()
+					end
+				end)
+				r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+				r:SetScript("OnClick", function()
+					NS:HandleItemClick(fullLink, auc.id)
+				end)
+
 				r:Show()
 				y = y + 27
 			end

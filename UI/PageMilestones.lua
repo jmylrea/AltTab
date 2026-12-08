@@ -580,12 +580,18 @@ function Page:Refresh()
 				end
 				cell.text:SetText(ev.text)
 
+				local isProfRow = (def.id == "prof1" or def.id == "prof2" or def.id == "cooking" or def.id == "firstAid" or def.id == "fishing")
 				cell:SetScript("OnEnter", function(self)
 					GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 					GameTooltip:AddLine(NS:ColorizeClass(char.name, char.classFile))
-					GameTooltip:AddLine(def.name, 1, 0.82, 0)
-					if ev.detail and ev.detail ~= "" then
-						GameTooltip:AddLine(ev.detail, 0.88, 0.91, 0.95, true)
+					local prof = isProfRow and char.professions and char.professions[def.id]
+					if prof and prof.name and (prof.rank or 0) > 0 then
+						NS:AddProfessionProgressionToTooltip(GameTooltip, char, prof, false)
+					else
+						GameTooltip:AddLine(def.name, 1, 0.82, 0)
+						if ev.detail and ev.detail ~= "" then
+							GameTooltip:AddLine(ev.detail, 0.88, 0.91, 0.95, true)
+						end
 					end
 					GameTooltip:AddLine(" ")
 					GameTooltip:AddLine("Click to inspect character milestones", 0.60, 0.65, 0.72)
