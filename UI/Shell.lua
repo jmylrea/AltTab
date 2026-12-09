@@ -25,6 +25,35 @@ function NS:RegisterPage(id, pageDef)
 	NS.Pages[id] = pageDef
 end
 
+local lastMemScanAt = 0
+local cachedMemKB = nil
+
+local function ScanAddonMemory(forceScan)
+	local now = (type(GetTime) == "function" and GetTime()) or 0
+	local inCombat = (type(InCombatLockdown) == "function" and InCombatLockdown()) or false
+	if not inCombat and type(UpdateAddOnMemoryUsage) == "function" and type(GetAddOnMemoryUsage) == "function" then
+		if forceScan or cachedMemKB == nil or (now - lastMemScanAt) >= 30 then
+			lastMemScanAt = now
+			pcall(UpdateAddOnMemoryUsage)
+			local ok, kb = pcall(GetAddOnMemoryUsage, NS.Name or "AltTab")
+			if ok and type(kb) == "number" and kb > 0 then
+				cachedMemKB = kb
+			end
+		end
+	end
+end
+
+local function FormatCPUMs(ms, includeFramePct)
+	ms = tonumber(ms) or 0
+	local col = (ms < 0.25 and "|cff00d99b") or (ms < 1.0 and "|cffffd740") or "|cffeb4f4f"
+	if includeFramePct then
+		local fps = (type(GetFramerate) == "function" and GetFramerate()) or 0
+		local pct = (fps > 0) and ((ms / (1000 / fps)) * 100) or 0
+		return string.format("%s%.3f ms|r |cff8892a4(%.1f%%)|r", col, ms, pct)
+	end
+	return string.format("%s%.3f ms|r", col, ms)
+end
+
 local function UpdateFooter()
 	if not mainFrame then return end
 	local chars = NS:GetSortedCharacters("name", true)
@@ -261,6 +290,75 @@ function NS:CreateShell()
 	for _, item in ipairs(NAV_ITEMS) do
 		local btn = CreateFrame("Button", nil, sidebar)
 		if item.id == "settings" then
+			local metaBtn = CreateFrame("Button", nil, sidebar)
+			metaBtn:SetPoint("BOTTOMLEFT", sidebar, "BOTTOMLEFT", 10, 57)
+			metaBtn:SetPoint("BOTTOMRIGHT", sidebar, "BOTTOMRIGHT", -10, 57)
+			metaBtn:SetHeight(18)
+
+			local metaLabel = NS:CreateText(metaBtn, 10, Theme.TEXT_DIM, "LEFT")
+			metaLabel:SetPoint("LEFT", metaBtn, "LEFT", 14, 0)
+			metaLabel:SetText("v" .. tostring(NS.Version or "1.0.0"))
+			f.sidebarMetaLabel = metaLabel
+
+			local function ShowMetaTooltip(owner, forceScan)
+				ScanAddonMemory(forceScan)
+				local totalSaved = 0
+				if AltTabDB and AltTabDB.characters then
+					for _, ch in pairs(AltTabDB.characters) do
+						if ch and ch.name and ch.name ~= "Unknown" then
+							totalSaved = totalSaved + 1
+						end
+					end
+				end
+				GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+				GameTooltip:AddLine(string.format("|cff%sAltTab|r v%s", Theme.ACCENT_HEX, tostring(NS.Version or "1.0.0")), 1, 1, 1)
+				GameTooltip:AddLine(" ")
+				local detailedMem = cachedMemKB and ((cachedMemKB >= 1024) and string.format("%.2f MB (%.0f KB)", cachedMemKB / 1024, cachedMemKB) or string.format("%.1f KB", cachedMemKB)) or "Pending"
+				GameTooltip:AddDoubleLine("Memory Usage:", detailedMem, 0.70, 0.76, 0.84, 1, 1, 1)
+
+				if C_AddOnProfiler and type(C_AddOnProfiler.GetAddOnMetric) == "function" and Enum and Enum.AddOnProfilerMetric then
+					local folder = NS.Name or "AltTab"
+					local M = Enum.AddOnProfilerMetric
+					local recentAvg = M.RecentAverageTime and C_AddOnProfiler.GetAddOnMetric(folder, M.RecentAverageTime)
+					local sessionAvg = M.SessionAverageTime and C_AddOnProfiler.GetAddOnMetric(folder, M.SessionAverageTime)
+					local encounterAvg = M.EncounterAverageTime and C_AddOnProfiler.GetAddOnMetric(folder, M.EncounterAverageTime)
+					local peak = M.PeakTime and C_AddOnProfiler.GetAddOnMetric(folder, M.PeakTime)
+
+					if recentAvg ~= nil then
+						GameTooltip:AddDoubleLine("CPU (Recent Avg):", FormatCPUMs(recentAvg, true), 0.70, 0.76, 0.84, 1, 1, 1)
+					end
+					if sessionAvg ~= nil then
+						GameTooltip:AddDoubleLine("CPU (Session Avg):", FormatCPUMs(sessionAvg, false), 0.70, 0.76, 0.84, 1, 1, 1)
+					end
+					if encounterAvg ~= nil then
+						GameTooltip:AddDoubleLine("CPU (Encounter Avg):", FormatCPUMs(encounterAvg, false), 0.70, 0.76, 0.84, 1, 1, 1)
+					end
+					if peak ~= nil then
+						GameTooltip:AddDoubleLine("CPU (Peak Frame):", string.format("|cffd9e0eb%.2f ms|r", tonumber(peak) or 0), 0.70, 0.76, 0.84, 1, 1, 1)
+					end
+				end
+
+				GameTooltip:AddDoubleLine("Saved Characters:", tostring(totalSaved), 0.70, 0.76, 0.84, 1, 1, 1)
+				GameTooltip:AddLine(" ")
+				GameTooltip:AddLine("Click to run garbage collection & refresh", 0.58, 0.64, 0.72)
+				GameTooltip:Show()
+			end
+
+			metaBtn:SetScript("OnEnter", function(self)
+				metaLabel:SetTextColor(Theme.TEXT_MUTED[1], Theme.TEXT_MUTED[2], Theme.TEXT_MUTED[3], 1)
+				ShowMetaTooltip(self, false)
+			end)
+			metaBtn:SetScript("OnLeave", function()
+				metaLabel:SetTextColor(Theme.TEXT_DIM[1], Theme.TEXT_DIM[2], Theme.TEXT_DIM[3], 1)
+				GameTooltip:Hide()
+			end)
+			metaBtn:SetScript("OnClick", function(self)
+				if not (type(InCombatLockdown) == "function" and InCombatLockdown()) and type(collectgarbage) == "function" then
+					collectgarbage("collect")
+				end
+				ShowMetaTooltip(self, true)
+			end)
+
 			local sep = sidebar:CreateTexture(nil, "BORDER")
 			sep:SetTexture("Interface\\Buttons\\WHITE8x8")
 			sep:SetVertexColor(Theme.BORDER_SUBTLE[1], Theme.BORDER_SUBTLE[2], Theme.BORDER_SUBTLE[3], Theme.BORDER_SUBTLE[4])

@@ -386,30 +386,47 @@ function Page:Refresh(subTabArg)
 
 		local chars = NS:GetSortedCharacters(sortKey, sortAsc)
 
-		-- Aggregate all currencies across visible characters
+		-- Aggregate all currencies across visible characters (backed by shared catalog metadata)
+		local catCurr = (AltTabDB and AltTabDB.catalog and AltTabDB.catalog.currencies) or {}
 		local currMap = {}
 		local currList = {}
+
+		local function EnsureCurrEntry(key, meta)
+			local entry = currMap[key]
+			if not entry then
+				local src = meta or catCurr[key]
+				local cid = (src and src.id) or (type(key) == "number" and key) or nil
+				entry = {
+					key = key,
+					id = cid,
+					name = (src and src.name) or tostring(key),
+					header = (src and src.header) or "Miscellaneous",
+					icon = src and src.icon,
+					total = 0,
+					byChar = {},
+				}
+				currMap[key] = entry
+				table.insert(currList, entry)
+			elseif meta and not entry.icon and meta.icon then
+				entry.icon = meta.icon
+			end
+			return entry
+		end
+
+		for key, meta in pairs(catCurr) do
+			EnsureCurrEntry(key, meta)
+		end
+
 		for _, char in ipairs(chars) do
 			if char.currencies then
 				for key, c in pairs(char.currencies) do
-					local entry = currMap[key]
-					if not entry then
-						entry = {
-							key = key,
-							id = c.id,
-							name = c.name or tostring(key),
-							header = c.header or "Miscellaneous",
-							icon = c.icon,
-							total = 0,
-							byChar = {},
-						}
-						currMap[key] = entry
-						table.insert(currList, entry)
+					local isTbl = (type(c) == "table")
+					local entry = EnsureCurrEntry(key, isTbl and c or nil)
+					local qty = isTbl and (c.count or 0) or (tonumber(c) or 0)
+					if qty > 0 then
+						entry.byChar[char.guid] = qty
+						entry.total = entry.total + qty
 					end
-					if not entry.icon and c.icon then entry.icon = c.icon end
-					local qty = c.count or 0
-					entry.byChar[char.guid] = qty
-					entry.total = entry.total + qty
 				end
 			end
 		end

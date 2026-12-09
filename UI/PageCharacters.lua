@@ -98,9 +98,7 @@ local function MatchesCharSlotItem(it, itemID, namePattern)
 	if not it then return false end
 	if itemID and it.id == itemID then return true end
 	if namePattern then
-		local lbl = (it.link and it.link:lower())
-			or (it.id and C_Item and C_Item.GetItemNameByID and (C_Item.GetItemNameByID(it.id) or ""):lower())
-			or ""
+		local lbl = NS:GetCachedItemName(it.id, it.link):lower()
 		if lbl ~= "" and lbl:find(namePattern, 1, true) then return true end
 	end
 	return false
@@ -883,7 +881,7 @@ function Page:Refresh(arg)
 				btn.icon:SetTexture(tex or "Interface\\Icons\\INV_Misc_QuestionMark")
 				btn.count:SetText((item.count and item.count > 1) and tostring(item.count) or "")
 
-				local quality = item.quality or select(3, C_Item.GetItemInfo(item.link or item.id)) or 1
+				local quality = NS:GetCachedItemQuality(item.id, item.link, item.quality)
 				if quality >= 2 then
 					local r, g, b = C_Item.GetItemQualityColor(quality)
 					btn.border:SetColor({ r, g, b, 0.85 })
@@ -985,7 +983,7 @@ function Page:Refresh(arg)
 
 	elseif currentSubTab == "talents" then
 		local tData = char.talents
-		local trees = tData and tData.trees
+		local trees = NS:GetCharacterTalentTrees(char)
 		if not trees or #trees == 0 then
 			hIdx = hIdx + 1
 			local h = GetHeaderFS(f, hIdx)
@@ -1093,8 +1091,8 @@ function Page:Refresh(arg)
 
 	elseif currentSubTab == "legacy" then
 		local lData = char.legacyTalents
-		local nodes = lData and lData.nodes
-		if not nodes or #nodes == 0 then
+		local visible = NS:GetCharacterLegacyNodes(char, investedOnly)
+		if not lData or not visible then
 			hIdx = hIdx + 1
 			local h = GetHeaderFS(f, hIdx)
 			h:ClearAllPoints()
@@ -1119,13 +1117,6 @@ function Page:Refresh(arg)
 			h:SetText(string.format("Legacy Talents  |cff99a5b8(%d total points invested)|r", lData.totalSpent or 0))
 			h:Show()
 			y = y + 26
-
-			local visible = {}
-			for _, node in ipairs(nodes) do
-				if (not investedOnly) or (node.rank and node.rank > 0) then
-					table.insert(visible, node)
-				end
-			end
 
 			local gap = 10
 			local cardW = math.floor((availW - gap) / 2)

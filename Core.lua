@@ -1,7 +1,7 @@
 local addonName, NS = ...
 _G[addonName] = NS
 
-NS.Version = "1.0.0"
+NS.Version = "1.0.1"
 NS.Name = addonName
 NS.Pages = {}
 NS.Callbacks = {}
@@ -826,25 +826,484 @@ function NS:HandleItemClick(link, itemID)
 	return false
 end
 
+-- Shared Catalog & Memory-Compact Schema Helpers (Schema v2)
+function NS:EnsureCatalog()
+	AltTabDB = AltTabDB or {}
+	local cat = AltTabDB.catalog
+	if not cat then
+		cat = {}
+		AltTabDB.catalog = cat
+	end
+	cat.legacyNodes = cat.legacyNodes or {}
+	cat.classTrees  = cat.classTrees or {}
+	cat.currencies  = cat.currencies or {}
+	cat.itemNames   = cat.itemNames or {}
+	cat.itemQuality = cat.itemQuality or {}
+	return cat
+end
+
+function NS:IsPlainItemLink(link)
+	if type(link) ~= "string" then return true end
+	local payload = link:match("|Hitem:([^|]+)|h")
+	if not payload then return false end
+	local idx = 0
+	for part in (payload .. ":"):gmatch("([^:]*):") do
+		idx = idx + 1
+		-- Fields 1 (itemID), 8 (uniqueID), 9 (linkLevel), 10 (specID) carry no custom item stats on their own
+		if idx ~= 1 and idx ~= 8 and idx ~= 9 and idx ~= 10 then
+			if part ~= "" and part ~= "0" then
+				return false
+			end
+		end
+	end
+	return true
+end
+
+function NS:CacheCatalogItem(itemID, link, name, quality)
+	if not itemID or not AltTabDB then return end
+	local cat = NS:EnsureCatalog()
+	if not cat.itemNames[itemID] then
+		local resolvedName = name
+			or (type(link) == "string" and link:match("%[(.-)%]"))
+			or (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID))
+		if resolvedName and resolvedName ~= "" then
+			cat.itemNames[itemID] = resolvedName
+		end
+	end
+	if quality and quality > 0 and not cat.itemQuality[itemID] then
+		cat.itemQuality[itemID] = quality
+	end
+end
+
+function NS:GetCachedItemName(itemID, link, fallbackName)
+	if fallbackName and fallbackName ~= "" then return fallbackName end
+	if type(link) == "string" then
+		local bracket = link:match("%[(.-)%]")
+		if bracket and bracket ~= "" then return bracket end
+	end
+	if itemID then
+		local cat = AltTabDB and AltTabDB.catalog
+		local cached = cat and cat.itemNames and cat.itemNames[itemID]
+		if cached and cached ~= "" then return cached end
+		local live = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID))
+			or (C_Item and C_Item.GetItemInfo and select(1, C_Item.GetItemInfo(itemID)))
+		if live and live ~= "" then
+			if cat and cat.itemNames then cat.itemNames[itemID] = live end
+			return live
+		end
+	end
+	return ""
+end
+
+function NS:GetCachedItemQuality(itemID, link, fallbackQuality)
+	if fallbackQuality and fallbackQuality > 0 then return fallbackQuality end
+	local _, _, liveQ = C_Item.GetItemInfo(link or itemID)
+	if liveQ then
+		if itemID and AltTabDB and AltTabDB.catalog and AltTabDB.catalog.itemQuality then
+			AltTabDB.catalog.itemQuality[itemID] = liveQ
+		end
+		return liveQ
+	end
+	local cat = AltTabDB and AltTabDB.catalog
+	return (itemID and cat and cat.itemQuality and cat.itemQuality[itemID]) or 1
+end
+
+function NS:MakeCompactContainerSlot(itemID, link, count, name, quality)
+	if not itemID then itemID = NS:GetItemIDFromLink(link) end
+	if not itemID and not link then return nil end
+	NS:CacheCatalogItem(itemID, link, name, quality)
+	local slot = { id = itemID }
+	if count and count > 1 then
+		slot.count = count
+	end
+	if link and not NS:IsPlainItemLink(link) then
+		slot.link = link
+	end
+	return slot
+end
+
+function NS:IsRelevantSkillLine(sk)
+	if not sk or not sk.name then return false end
+	local hdr = (sk.header or ""):lower()
+	if hdr:find("weapon") then return true end
+	local lower = sk.name:lower()
+	if lower == "riding" or lower:find("riding") or lower:find("piloting") or lower:find("horsemanship") then
+		return true
+	end
+	return false
+end
+
+function NS:GetCharacterLegacyNodes(char, investedOnly)
+	local lData = char and char.legacyTalents
+	if not lData then return nil end
+
+	-- Backward compatibility if unmigrated nodes array exists
+	if lData.nodes then
+		if not investedOnly then return lData.nodes end
+		local out = {}
+		for _, n in ipairs(lData.nodes) do
+			if (n.rank or 0) > 0 then table.insert(out, n) end
+		end
+		return out
+	end
+
+	local catNodes = AltTabDB and AltTabDB.catalog and AltTabDB.catalog.legacyNodes
+	if not catNodes or not next(catNodes) then return nil end
+
+	local ranks = lData.ranks or {}
+	local descs = lData.descs
+	local out = {}
+
+	if investedOnly then
+		for nid, rank in pairs(ranks) do
+			if (rank or 0) > 0 then
+				local base = catNodes[nid]
+				if base then
+					table.insert(out, {
+						id = nid,
+						entryID = base.entryID,
+						name = base.name,
+						icon = base.icon,
+						desc = (descs and descs[nid]) or base.desc or "",
+						spellID = base.spellID,
+						rank = rank,
+						maxRank = base.maxRank or 1,
+						posX = base.posX or 0,
+						posY = base.posY or 0,
+						treeName = base.treeName or "Legacy",
+					})
+				end
+			end
+		end
+	else
+		for nid, base in pairs(catNodes) do
+			local rank = ranks[nid] or 0
+			table.insert(out, {
+				id = nid,
+				entryID = base.entryID,
+				name = base.name,
+				icon = base.icon,
+				desc = (rank > 0 and descs and descs[nid]) or base.desc or "",
+				spellID = base.spellID,
+				rank = rank,
+				maxRank = base.maxRank or 1,
+				posX = base.posX or 0,
+				posY = base.posY or 0,
+				treeName = base.treeName or "Legacy",
+			})
+		end
+	end
+
+	table.sort(out, function(a, b)
+		if (a.rank > 0) ~= (b.rank > 0) then return a.rank > 0 end
+		if a.posY ~= b.posY then return a.posY < b.posY end
+		if a.posX ~= b.posX then return a.posX < b.posX end
+		return (a.name or "") < (b.name or "")
+	end)
+
+	return out
+end
+
+function NS:GetCharacterTalentTrees(char)
+	local tData = char and char.talents
+	if not tData then return nil end
+	if tData.trees then return tData.trees end
+
+	local classFile = char and char.classFile
+	local catTrees = classFile and AltTabDB and AltTabDB.catalog and AltTabDB.catalog.classTrees and AltTabDB.catalog.classTrees[classFile]
+	if not catTrees or #catTrees == 0 then return nil end
+
+	local points = tData.points or {}
+	local ranks = tData.ranks or {}
+	local descs = tData.descs
+	local out = {}
+
+	for tIdx, catTree in ipairs(catTrees) do
+		local treeCopy = {
+			name = catTree.name,
+			icon = catTree.icon,
+			points = points[tIdx] or 0,
+			talents = {},
+		}
+		for _, base in ipairs(catTree.talents or {}) do
+			local rank = ranks[base.key] or 0
+			table.insert(treeCopy.talents, {
+				index = base.index,
+				name = base.name,
+				icon = base.icon,
+				desc = (rank > 0 and descs and descs[base.key]) or base.desc,
+				tier = base.tier or 1,
+				column = base.column or 1,
+				rank = rank,
+				maxRank = base.maxRank or 1,
+				spellID = base.spellID,
+			})
+		end
+		table.insert(out, treeCopy)
+	end
+
+	return out
+end
+
+function NS:MigrateAndCompactDB()
+	if not AltTabDB or not AltTabDB.characters then return end
+	local cat = NS:EnsureCatalog()
+	if AltTabDB.schemaVersion == 2 then return end
+
+	local migratedAny = false
+
+	local function CompactContainerTable(bagMap)
+		if type(bagMap) ~= "table" then return end
+		for _, bag in pairs(bagMap) do
+			if type(bag) == "table" and type(bag.slots) == "table" then
+				local newSlots = {}
+				for slotIdx, it in pairs(bag.slots) do
+					if type(it) == "table" and (it.id or it.link) then
+						newSlots[slotIdx] = NS:MakeCompactContainerSlot(it.id, it.link, it.count, it.name, it.quality)
+					end
+				end
+				bag.slots = newSlots
+				migratedAny = true
+			end
+		end
+	end
+
+	for _, char in pairs(AltTabDB.characters) do
+		if type(char) == "table" then
+			-- 1. Deduplicate Legacy Talents into shared catalog
+			if char.legacyTalents and char.legacyTalents.nodes then
+				local ranks, descs = {}, {}
+				for _, node in ipairs(char.legacyTalents.nodes) do
+					local nid = node.id or node.name
+					if nid then
+						local existing = cat.legacyNodes[nid]
+						if not existing then
+							existing = {
+								id = nid,
+								entryID = node.entryID,
+								name = node.name,
+								icon = node.icon,
+								desc = node.desc or "",
+								spellID = node.spellID,
+								maxRank = node.maxRank or 1,
+								posX = node.posX or 0,
+								posY = node.posY or 0,
+								treeName = node.treeName or "Legacy",
+							}
+							cat.legacyNodes[nid] = existing
+						elseif (existing.desc == nil or existing.desc == "") and node.desc and node.desc ~= "" then
+							existing.desc = node.desc
+						end
+						local r = node.rank or 0
+						if r > 0 then
+							ranks[nid] = r
+							if node.desc and node.desc ~= "" and node.desc ~= existing.desc then
+								descs[nid] = node.desc
+							end
+						end
+					end
+				end
+				char.legacyTalents = {
+					ranks = ranks,
+					descs = next(descs) and descs or nil,
+					totalSpent = char.legacyTalents.totalSpent or 0,
+					unspent = char.legacyTalents.unspent or 0,
+					lastUpdated = char.legacyTalents.lastUpdated,
+				}
+				migratedAny = true
+			end
+
+			-- 2. Deduplicate Class Talents into shared per-class catalog
+			if char.talents and char.talents.trees and char.classFile then
+				local cFile = char.classFile
+				local catTrees = cat.classTrees[cFile]
+				local buildCat = (not catTrees or #catTrees == 0)
+				if buildCat then
+					catTrees = {}
+				end
+				local points, ranks, descs = {}, {}, {}
+				for tIdx, tr in ipairs(char.talents.trees) do
+					points[tIdx] = tr.points or 0
+					local catTree
+					if buildCat then
+						catTree = { name = tr.name, icon = tr.icon, talents = {} }
+						catTrees[tIdx] = catTree
+					else
+						catTree = catTrees[tIdx]
+					end
+					for i, tal in ipairs(tr.talents or {}) do
+						local tKey = tIdx .. ":" .. tostring(tal.index or i)
+						local catTal
+						if buildCat and catTree then
+							catTal = {
+								key = tKey,
+								index = tal.index or i,
+								name = tal.name,
+								icon = tal.icon,
+								desc = tal.desc,
+								tier = tal.tier or 1,
+								column = tal.column or 1,
+								maxRank = tal.maxRank or 1,
+								spellID = tal.spellID,
+							}
+							table.insert(catTree.talents, catTal)
+						elseif catTree and catTree.talents then
+							catTal = catTree.talents[i]
+							if catTal and (not catTal.desc or catTal.desc == "") and tal.desc and tal.desc ~= "" then
+								catTal.desc = tal.desc
+							end
+						end
+						local r = tal.rank or 0
+						if r > 0 then
+							ranks[tKey] = r
+							local baseDesc = catTal and catTal.desc
+							if tal.desc and tal.desc ~= "" and tal.desc ~= baseDesc then
+								descs[tKey] = tal.desc
+							end
+						end
+					end
+				end
+				if buildCat and #catTrees > 0 then
+					cat.classTrees[cFile] = catTrees
+				end
+				if cat.classTrees[cFile] then
+					char.talents = {
+						points = points,
+						ranks = ranks,
+						descs = next(descs) and descs or nil,
+						unspent = char.talents.unspent or 0,
+						lastUpdated = char.talents.lastUpdated,
+					}
+					migratedAny = true
+				end
+			end
+
+			-- 3. Trim char.skills to Weapon & Riding skills only
+			if type(char.skills) == "table" then
+				local trimmed = {}
+				for _, sk in ipairs(char.skills) do
+					if NS:IsRelevantSkillLine(sk) then
+						local entry = {
+							name = sk.name,
+							header = sk.header,
+							rank = sk.rank or 0,
+							maxRank = sk.maxRank or 0,
+						}
+						if sk.modifier and sk.modifier ~= 0 then
+							entry.modifier = sk.modifier
+						end
+						table.insert(trimmed, entry)
+					end
+				end
+				char.skills = trimmed
+				migratedAny = true
+			end
+
+			-- 4. Compact bags, bank, and keyring slots
+			CompactContainerTable(char.bags)
+			CompactContainerTable(char.bank)
+			if char.keyring and type(char.keyring.slots) == "table" then
+				local newKR = {}
+				for slotIdx, it in pairs(char.keyring.slots) do
+					if type(it) == "table" and (it.id or it.link) then
+						newKR[slotIdx] = NS:MakeCompactContainerSlot(it.id, it.link, it.count, it.name, it.quality)
+					end
+				end
+				char.keyring.slots = newKR
+				migratedAny = true
+			end
+
+			-- 5. Deduplicate currencies metadata & drop zero quantities
+			if type(char.currencies) == "table" then
+				local compactCurr = {}
+				for key, c in pairs(char.currencies) do
+					if type(c) == "table" then
+						if not cat.currencies[key] then
+							cat.currencies[key] = {
+								id = c.id,
+								name = c.name or tostring(key),
+								header = c.header or "Miscellaneous",
+								icon = c.icon,
+							}
+						elseif not cat.currencies[key].icon and c.icon then
+							cat.currencies[key].icon = c.icon
+						end
+						local qty = c.count or 0
+						if qty > 0 then
+							compactCurr[key] = qty
+						end
+					elseif type(c) == "number" and c > 0 then
+						compactCurr[key] = c
+					end
+				end
+				char.currencies = compactCurr
+				migratedAny = true
+			end
+
+			-- 6. Rebuild reputation entries with only the 3 used keys (shrinking allocated hash table size)
+			if type(char.reputations) == "table" then
+				local compactReps = {}
+				for fName, rep in pairs(char.reputations) do
+					if type(rep) == "table" then
+						compactReps[fName] = {
+							standing = rep.standing or 4,
+							current = rep.current or 0,
+							max = rep.max or 1,
+						}
+					end
+				end
+				char.reputations = compactReps
+				migratedAny = true
+			end
+		end
+	end
+
+	AltTabDB.schemaVersion = 2
+	if migratedAny and type(collectgarbage) == "function" then
+		collectgarbage("collect")
+	end
+end
+
 function NS:GetLegacyRestedModifiers(char)
 	local rateMult = 1.0
 	local capMult = 1.5
-	local nodes = char and char.legacyTalents and char.legacyTalents.nodes
-	if not nodes then return rateMult, capMult end
+	local lData = char and char.legacyTalents
+	if not lData then return rateMult, capMult end
 
-	for _, node in ipairs(nodes) do
-		local rank = node.rank or 0
-		if rank > 0 then
-			local text = ((node.name or "") .. " " .. (node.desc or "")):lower()
-			if text:find("rested") or text:find("rest xp") or text:find("rest experience") then
-				local pct = tonumber(text:match("(%d+)%%"))
-				if pct and pct > 0 then
-					if text:find("maximum") or text:find("max ") or text:find("cap") or text:find("limit") then
-						capMult = capMult + (pct / 100)
-					else
-						rateMult = rateMult + (pct / 100)
+	local function ApplyNodeBonus(name, desc)
+		local text = ((name or "") .. " " .. (desc or "")):lower()
+		if text:find("rested") or text:find("rest xp") or text:find("rest experience") then
+			local pct = tonumber(text:match("(%d+)%%"))
+			if pct and pct > 0 then
+				if text:find("maximum") or text:find("max ") or text:find("cap") or text:find("limit") then
+					capMult = capMult + (pct / 100)
+				else
+					rateMult = rateMult + (pct / 100)
+				end
+			end
+		end
+	end
+
+	if lData.ranks then
+		local catNodes = AltTabDB and AltTabDB.catalog and AltTabDB.catalog.legacyNodes
+		if catNodes then
+			local descs = lData.descs
+			for nid, rank in pairs(lData.ranks) do
+				if (rank or 0) > 0 then
+					local base = catNodes[nid]
+					if base then
+						ApplyNodeBonus(base.name, (descs and descs[nid]) or base.desc)
 					end
 				end
+			end
+		end
+		return rateMult, capMult
+	end
+
+	if lData.nodes then
+		for _, node in ipairs(lData.nodes) do
+			if (node.rank or 0) > 0 then
+				ApplyNodeBonus(node.name, node.desc)
 			end
 		end
 	end
@@ -1040,6 +1499,7 @@ NS:RegisterEvent("ADDON_LOADED", function(_, loadedName)
 	AltTabDB = AltTabDB or {}
 	AltTabDB.characters = AltTabDB.characters or {}
 	AltTabDB.settings = AltTabDB.settings or {}
+	NS:MigrateAndCompactDB()
 	if AltTabDB.settings.minimapAngle == nil then AltTabDB.settings.minimapAngle = 215 end
 	if AltTabDB.settings.showMinimap == nil then AltTabDB.settings.showMinimap = true end
 	if AltTabDB.settings.showMinimapBadge == nil then AltTabDB.settings.showMinimapBadge = true end

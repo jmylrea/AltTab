@@ -15,8 +15,8 @@ local function CollectMatches(query, rarityFilter)
 	local function TestItem(char, item, location)
 		if not item or (not item.link and not item.id) then return end
 		local name, link, quality, ilvl = C_Item.GetItemInfo(item.link or item.id)
-		name = name or (item.link and item.link:match("%[(.-)%]")) or item.name or ""
-		quality = quality or item.quality or 1
+		name = name or NS:GetCachedItemName(item.id, item.link, item.name)
+		quality = quality or NS:GetCachedItemQuality(item.id, item.link, item.quality)
 		if rarityFilter > 0 and quality < rarityFilter then return end
 		if q ~= "" and not name:lower():find(q, 1, true) then return end
 

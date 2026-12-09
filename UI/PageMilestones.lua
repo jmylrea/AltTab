@@ -29,9 +29,7 @@ local function MatchesSlotItem(it, itemID, namePattern)
 	if not it then return false end
 	if itemID and it.id == itemID then return true end
 	if namePattern then
-		local lbl = (it.link and it.link:lower())
-			or (it.id and C_Item and C_Item.GetItemNameByID and (C_Item.GetItemNameByID(it.id) or ""):lower())
-			or ""
+		local lbl = NS:GetCachedItemName(it.id, it.link):lower()
 		if lbl ~= "" and lbl:find(namePattern, 1, true) then return true end
 	end
 	return false

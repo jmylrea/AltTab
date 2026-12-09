@@ -219,13 +219,8 @@ local function ScanSingleContainer(bagID)
 	for slot = 1, numSlots do
 		local info = C_Container.GetContainerItemInfo(bagID, slot)
 		if info and info.itemID then
-			slots[slot] = {
-				id = info.itemID,
-				link = info.hyperlink or C_Container.GetContainerItemLink(bagID, slot),
-				count = info.stackCount or 1,
-				icon = info.iconFileID,
-				quality = info.quality or 1,
-			}
+			local link = info.hyperlink or C_Container.GetContainerItemLink(bagID, slot)
+			slots[slot] = NS:MakeCompactContainerSlot(info.itemID, link, info.stackCount or 1, nil, info.quality)
 		end
 	end
 
@@ -392,9 +387,24 @@ function NS:ScanSkills()
 	local char = EnsureChar()
 	if not char then return end
 
-	local skills = CollectAllSkillLines()
-	if #skills > 0 then
-		char.skills = skills
+	local allSkills = CollectAllSkillLines()
+	if #allSkills > 0 then
+		local filtered = {}
+		for _, sk in ipairs(allSkills) do
+			if NS:IsRelevantSkillLine(sk) then
+				local entry = {
+					name = sk.name,
+					header = sk.header,
+					rank = sk.rank or 0,
+					maxRank = sk.maxRank or 0,
+				}
+				if sk.modifier and sk.modifier ~= 0 then
+					entry.modifier = sk.modifier
+				end
+				table.insert(filtered, entry)
+			end
+		end
+		char.skills = filtered
 	end
 end
 
@@ -403,6 +413,7 @@ function NS:ScanCurrencies(forceClear)
 	if not char then return end
 	if not C_CurrencyInfo or not C_CurrencyInfo.GetCurrencyListSize or not C_CurrencyInfo.GetCurrencyListInfo then return end
 
+	local cat = NS:EnsureCatalog()
 	local currencies = {}
 	local foundAny = false
 	local num = C_CurrencyInfo.GetCurrencyListSize() or 0
@@ -420,14 +431,23 @@ function NS:ScanCurrencies(forceClear)
 					if link then cid = tonumber(link:match("currency:(%d+)")) end
 				end
 				local key = cid or info.name
-				currencies[key] = {
-					id = cid,
-					name = info.name,
-					header = currentHeader,
-					count = info.quantity or 0,
-					max = info.maxQuantity or 0,
-					icon = info.iconFileID,
-				}
+				local meta = cat.currencies[key]
+				if not meta then
+					cat.currencies[key] = {
+						id = cid,
+						name = info.name,
+						header = currentHeader,
+						icon = info.iconFileID,
+					}
+				else
+					meta.name = info.name
+					meta.header = currentHeader
+					if info.iconFileID then meta.icon = info.iconFileID end
+				end
+				local qty = info.quantity or 0
+				if qty > 0 then
+					currencies[key] = qty
+				end
 				foundAny = true
 			end
 		end
@@ -445,42 +465,26 @@ function NS:ScanReputations()
 	local reps = {}
 	if C_Reputation and C_Reputation.GetNumFactions and C_Reputation.GetFactionDataByIndex then
 		local num = C_Reputation.GetNumFactions() or 0
-		local currentHeader = OTHER or "Other"
 		for i = 1, num do
 			local info = C_Reputation.GetFactionDataByIndex(i)
-			if info and info.name then
-				if info.isHeader and not info.isChild then
-					currentHeader = info.name
-				elseif not info.isHeader then
-					reps[info.name] = {
-						name = info.name,
-						factionID = info.factionID,
-						header = currentHeader,
-						standing = info.reaction or 4,
-						current = (info.currentStanding or 0) - (info.currentReactionThreshold or 0),
-						max = math.max(1, (info.nextReactionThreshold or 1) - (info.currentReactionThreshold or 0)),
-					}
-				end
+			if info and info.name and not info.isHeader then
+				reps[info.name] = {
+					standing = info.reaction or 4,
+					current = (info.currentStanding or 0) - (info.currentReactionThreshold or 0),
+					max = math.max(1, (info.nextReactionThreshold or 1) - (info.currentReactionThreshold or 0)),
+				}
 			end
 		end
 	elseif type(GetNumFactions) == "function" then
 		local num = GetNumFactions() or 0
-		local currentHeader = OTHER or "Other"
 		for i = 1, num do
-			local name, _, standingID, barMin, barMax, barValue, _, _, isHeader, _, _, _, _, factionID = GetFactionInfo(i)
-			if name then
-				if isHeader then
-					currentHeader = name
-				else
-					reps[name] = {
-						name = name,
-						factionID = factionID,
-						header = currentHeader,
-						standing = standingID or 4,
-						current = (barValue or 0) - (barMin or 0),
-						max = math.max(1, (barMax or 1) - (barMin or 0)),
-					}
-				end
+			local name, _, standingID, barMin, barMax, barValue, _, _, isHeader = GetFactionInfo(i)
+			if name and not isHeader then
+				reps[name] = {
+					standing = standingID or 4,
+					current = (barValue or 0) - (barMin or 0),
+					max = math.max(1, (barMax or 1) - (barMin or 0)),
+				}
 			end
 		end
 	end
@@ -1216,11 +1220,62 @@ function NS:ScanTalents()
 
 	if #trees > 0 then
 		local classicUnspent = (type(UnitCharacterPoints) == "function" and UnitCharacterPoints("player")) or 0
-		char.talents = {
-			trees = trees,
-			unspent = math.max(classicUnspent, traitsUnspent),
-			lastUpdated = time(),
-		}
+		local unspent = math.max(classicUnspent, traitsUnspent)
+		local cFile = char.classFile or select(2, UnitClass("player"))
+		if cFile then
+			char.classFile = cFile
+			local cat = NS:EnsureCatalog()
+			local catTrees = {}
+			local points, ranks, descs = {}, {}, {}
+			local prevTrees = cat.classTrees[cFile]
+
+			for tIdx, tr in ipairs(trees) do
+				points[tIdx] = tr.points or 0
+				local prevTree = prevTrees and prevTrees[tIdx]
+				local catTree = { name = tr.name, icon = tr.icon, talents = {} }
+				catTrees[tIdx] = catTree
+
+				for i, tal in ipairs(tr.talents or {}) do
+					local tKey = tIdx .. ":" .. tostring(tal.index or i)
+					local prevTal = prevTree and prevTree.talents and prevTree.talents[i]
+					local r = tal.rank or 0
+					-- Preserve rank-1 base description in catalog when this character has invested rank > 1
+					local baseDesc = (r <= 1 and tal.desc) or (prevTal and prevTal.desc) or tal.desc
+					table.insert(catTree.talents, {
+						key = tKey,
+						index = tal.index or i,
+						name = tal.name,
+						icon = tal.icon,
+						desc = baseDesc,
+						tier = tal.tier or 1,
+						column = tal.column or 1,
+						maxRank = tal.maxRank or 1,
+						spellID = tal.spellID,
+					})
+					if r > 0 then
+						ranks[tKey] = r
+						if tal.desc and tal.desc ~= "" and tal.desc ~= baseDesc then
+							descs[tKey] = tal.desc
+						end
+					end
+				end
+			end
+
+			cat.classTrees[cFile] = catTrees
+			char.talents = {
+				points = points,
+				ranks = ranks,
+				descs = next(descs) and descs or nil,
+				unspent = unspent,
+				lastUpdated = time(),
+			}
+		else
+			char.talents = {
+				trees = trees,
+				unspent = unspent,
+				lastUpdated = time(),
+			}
+		end
 	end
 end
 
@@ -1228,13 +1283,16 @@ function NS:ScanLegacyTalents()
 	local char = EnsureChar()
 	if not char then return end
 
-	local nodes = {}
+	local cat = NS:EnsureCatalog()
+	local catNodes = cat.legacyNodes
+	local ranks = {}
+	local descs = {}
+	local foundNodes = 0
 	local totalSpent = 0
 	local totalUnspent = 0
 	local seenCurrencies = {}
-	local source = nil
 
-	-- 1. Try C_Traits generic configs (used by modern 12.x engine custom/legacy trees)
+	-- 1. Scan C_Traits generic configs (used by modern 12.x engine custom/legacy trees)
 	if C_Traits and C_Traits.GetConfigsByType and Enum and Enum.TraitConfigType and Enum.TraitConfigType.Generic then
 		local ok, configs = pcall(C_Traits.GetConfigsByType, Enum.TraitConfigType.Generic)
 		if ok and configs then
@@ -1244,7 +1302,6 @@ function NS:ScanLegacyTalents()
 					for _, treeID in ipairs(cfgInfo.treeIDs) do
 						local treeNodes = C_Traits.GetTreeNodes and C_Traits.GetTreeNodes(treeID)
 						if treeNodes and #treeNodes > 0 then
-							source = "C_Traits"
 							if C_Traits.GetTreeCurrencyInfo then
 								local okCur, curList = pcall(C_Traits.GetTreeCurrencyInfo, configID, treeID, true)
 								if okCur and curList then
@@ -1252,7 +1309,6 @@ function NS:ScanLegacyTalents()
 										local cid = cur.traitCurrencyID or treeID
 										if not seenCurrencies[cid] then
 											seenCurrencies[cid] = true
-											-- Use maxQuantity - spent if available, else quantity (some trees report total earned in quantity)
 											local avail = cur.quantity or 0
 											if cur.maxQuantity and cur.spent and cur.quantity == cur.maxQuantity then
 												avail = math.max(0, cur.maxQuantity - cur.spent)
@@ -1265,39 +1321,55 @@ function NS:ScanLegacyTalents()
 							for _, nodeID in ipairs(treeNodes) do
 								local nodeInfo = C_Traits.GetNodeInfo and C_Traits.GetNodeInfo(configID, nodeID)
 								if nodeInfo then
-									local entryID = (nodeInfo.activeEntry and nodeInfo.activeEntry.entryID) or (nodeInfo.entryIDs and nodeInfo.entryIDs[1])
-									local entryInfo = entryID and C_Traits.GetEntryInfo and C_Traits.GetEntryInfo(configID, entryID)
-									local defInfo = entryInfo and entryInfo.definitionID and C_Traits.GetDefinitionInfo and C_Traits.GetDefinitionInfo(entryInfo.definitionID)
-									local spellID = defInfo and defInfo.spellID
 									local rank = nodeInfo.currentRank or nodeInfo.ranksPurchased or 0
-									local maxRank = nodeInfo.maxRanks or 1
-									local name = (defInfo and defInfo.overrideName) or (spellID and C_Spell and C_Spell.GetSpellName(spellID))
-									local icon = (defInfo and defInfo.overrideIcon) or (spellID and C_Spell and C_Spell.GetSpellTexture(spellID))
-									local desc
-									if entryID and C_Traits.GetTraitDescription then
-										local okDesc, traitDesc = pcall(C_Traits.GetTraitDescription, entryID, math.max(1, rank))
-										if okDesc and traitDesc and traitDesc ~= "" then
-											desc = traitDesc
+									local base = catNodes[nodeID]
+									local entryID = (nodeInfo.activeEntry and nodeInfo.activeEntry.entryID) or (nodeInfo.entryIDs and nodeInfo.entryIDs[1])
+
+									if not base or not base.name or base.name == "" or not base.desc or base.desc == "" then
+										local entryInfo = entryID and C_Traits.GetEntryInfo and C_Traits.GetEntryInfo(configID, entryID)
+										local defInfo = entryInfo and entryInfo.definitionID and C_Traits.GetDefinitionInfo and C_Traits.GetDefinitionInfo(entryInfo.definitionID)
+										local spellID = defInfo and defInfo.spellID
+										local name = (defInfo and defInfo.overrideName) or (spellID and C_Spell and C_Spell.GetSpellName(spellID))
+										local icon = (defInfo and defInfo.overrideIcon) or (spellID and C_Spell and C_Spell.GetSpellTexture(spellID))
+										if name and name ~= "" then
+											local baseDesc
+											if entryID and C_Traits.GetTraitDescription then
+												local okDesc, traitDesc = pcall(C_Traits.GetTraitDescription, entryID, 1)
+												if okDesc and traitDesc and traitDesc ~= "" then
+													baseDesc = traitDesc
+												end
+											end
+											if not baseDesc or baseDesc == "" then
+												baseDesc = (defInfo and defInfo.overrideDescription) or (spellID and C_Spell and C_Spell.GetSpellDescription(spellID))
+											end
+											base = {
+												id = nodeID,
+												entryID = entryID,
+												name = name,
+												icon = icon,
+												desc = baseDesc or "",
+												spellID = spellID,
+												maxRank = nodeInfo.maxRanks or 1,
+												posX = nodeInfo.posX or 0,
+												posY = nodeInfo.posY or 0,
+												treeName = cfgInfo.name or "Legacy",
+											}
+											catNodes[nodeID] = base
 										end
 									end
-									if not desc or desc == "" then
-										desc = (defInfo and defInfo.overrideDescription) or (spellID and C_Spell and C_Spell.GetSpellDescription(spellID))
-									end
-									if name and name ~= "" then
-										totalSpent = totalSpent + rank
-										table.insert(nodes, {
-											id = nodeID,
-											entryID = entryID,
-											name = name,
-											icon = icon,
-											desc = desc or "",
-											spellID = spellID,
-											rank = rank,
-											maxRank = maxRank,
-											posX = nodeInfo.posX or 0,
-											posY = nodeInfo.posY or 0,
-											treeName = cfgInfo.name or "Legacy",
-										})
+
+									if base then
+										foundNodes = foundNodes + 1
+										if rank > 0 then
+											totalSpent = totalSpent + rank
+											ranks[nodeID] = rank
+											if entryID and C_Traits.GetTraitDescription then
+												local okDesc, rankDesc = pcall(C_Traits.GetTraitDescription, entryID, rank)
+												if okDesc and rankDesc and rankDesc ~= "" and rankDesc ~= base.desc then
+													descs[nodeID] = rankDesc
+												end
+											end
+										end
 									end
 								end
 							end
@@ -1308,19 +1380,12 @@ function NS:ScanLegacyTalents()
 		end
 	end
 
-	-- 2. Sort legacy talents: active/invested first, then by vertical/horizontal position or name
-	if #nodes > 0 then
-		table.sort(nodes, function(a, b)
-			if (a.rank > 0) ~= (b.rank > 0) then return a.rank > 0 end
-			if a.posY ~= b.posY then return a.posY < b.posY end
-			if a.posX ~= b.posX then return a.posX < b.posX end
-			return (a.name or "") < (b.name or "")
-		end)
+	if foundNodes > 0 then
 		char.legacyTalents = {
-			nodes = nodes,
+			ranks = ranks,
+			descs = next(descs) and descs or nil,
 			totalSpent = totalSpent,
 			unspent = totalUnspent,
-			source = source,
 			lastUpdated = time(),
 		}
 	end
