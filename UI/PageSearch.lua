@@ -99,12 +99,19 @@ function Page:Create(parent)
 
 	f.statusText = NS:CreateText(f, 11, Theme.TEXT_MUTED, "RIGHT")
 	f.statusText:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -6)
+	f.statusText:SetPoint("LEFT", f, "TOPLEFT", 408, -6)
+	f.statusText:SetWordWrap(false)
 
 	local card = CreateFrame("Frame", nil, f)
 	card:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -36)
 	card:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
 	NS:ApplySolidBG(card, Theme.BG_CARD)
 	NS:ApplyBorder(card, Theme.BORDER)
+
+	f.emptyHint = NS:CreateText(card, 12, Theme.TEXT_MUTED, "CENTER")
+	f.emptyHint:SetPoint("LEFT", card, "LEFT", 24, 0)
+	f.emptyHint:SetPoint("RIGHT", card, "RIGHT", -24, 0)
+	f.emptyHint:Hide()
 
 	local scrollWrap = NS:CreateScrollContainer(card)
 	scrollWrap:SetPoint("TOPLEFT", card, "TOPLEFT", 4, -4)
@@ -130,9 +137,17 @@ function Page:Refresh(queryArg)
 
 	local results = CollectMatches(currentQuery, minRarity)
 	if currentQuery == "" and minRarity == 0 then
-		f.statusText:SetText("Type in the search box above and press Enter, or pick a quality filter.")
+		f.statusText:SetText("")
+		f.emptyHint:SetText("Start typing in the search box above, or pick a quality filter.")
+		f.emptyHint:Show()
 	else
 		f.statusText:SetText(string.format("|cff%s%d|r matches found", Theme.ACCENT_HEX, #results))
+		if #results == 0 then
+			f.emptyHint:SetText("No matching items found across your characters.")
+			f.emptyHint:Show()
+		else
+			f.emptyHint:Hide()
+		end
 	end
 
 	local rowH = 34
@@ -148,21 +163,25 @@ function Page:Refresh(queryArg)
 			row.icon:SetPoint("LEFT", 10, 0)
 			row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
-			row.name = NS:CreateText(row, 11, Theme.TEXT_PRIMARY, "LEFT")
-			row.name:SetPoint("LEFT", row.icon, "RIGHT", 10, 0)
-			row.name:SetWidth(280)
-
-			row.count = NS:CreateText(row, 11, Theme.TEXT_MUTED, "CENTER")
-			row.count:SetPoint("LEFT", row.name, "RIGHT", 10, 0)
-			row.count:SetWidth(50)
-
-			row.owner = NS:CreateText(row, 11, Theme.TEXT_PRIMARY, "LEFT")
-			row.owner:SetPoint("LEFT", row.count, "RIGHT", 12, 0)
-			row.owner:SetWidth(160)
-
 			row.loc = NS:CreateText(row, 11, Theme.ACCENT, "RIGHT")
 			row.loc:SetPoint("RIGHT", row, "RIGHT", -12, 0)
-			row.loc:SetWidth(90)
+			row.loc:SetWidth(74)
+			row.loc:SetWordWrap(false)
+
+			row.owner = NS:CreateText(row, 11, Theme.TEXT_PRIMARY, "LEFT")
+			row.owner:SetPoint("RIGHT", row.loc, "LEFT", -8, 0)
+			row.owner:SetWidth(136)
+			row.owner:SetWordWrap(false)
+
+			row.count = NS:CreateText(row, 11, Theme.TEXT_MUTED, "CENTER")
+			row.count:SetPoint("RIGHT", row.owner, "LEFT", -8, 0)
+			row.count:SetWidth(46)
+			row.count:SetWordWrap(false)
+
+			row.name = NS:CreateText(row, 11, Theme.TEXT_PRIMARY, "LEFT")
+			row.name:SetPoint("LEFT", row.icon, "RIGHT", 10, 0)
+			row.name:SetPoint("RIGHT", row.count, "LEFT", -8, 0)
+			row.name:SetWordWrap(false)
 
 			f.rows[i] = row
 		end

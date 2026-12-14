@@ -167,6 +167,7 @@ function NS:CreateShell()
 
 	local w = (AltTabDB and AltTabDB.settings and AltTabDB.settings.windowWidth) or 1040
 	local h = (AltTabDB and AltTabDB.settings and AltTabDB.settings.windowHeight) or 660
+	local initScale = math.max(0.70, math.min(1.25, (AltTabDB and AltTabDB.settings and AltTabDB.settings.windowScale) or 1.0))
 
 	local function SaveWindowPosition(frame)
 		if not AltTabDB or not AltTabDB.settings then return end
@@ -214,6 +215,7 @@ function NS:CreateShell()
 	f.isBlizzardChrome = isBlizz
 
 	f:SetSize(w, h)
+	f:SetScale(initScale)
 	local pos = AltTabDB and AltTabDB.settings and AltTabDB.settings.windowPos
 	if pos and pos.point and pos.relPoint then
 		f:SetPoint(pos.point, UIParent, pos.relPoint, pos.x or 0, pos.y or 0)
@@ -225,7 +227,7 @@ function NS:CreateShell()
 	f:SetMovable(true)
 	f:SetResizable(true)
 	if f.SetResizeBounds then
-		f:SetResizeBounds(880, 520, 1400, 920)
+		f:SetResizeBounds(760, 460, 1400, 920)
 	end
 	f:EnableMouse(true)
 	f:RegisterForDrag("LeftButton")
@@ -498,6 +500,10 @@ function NS:CreateShell()
 	scopeBtn:HookScript("OnLeave", function() GameTooltip:Hide() end)
 	f.scopeBtn = scopeBtn
 
+	-- Clip header title & subtitle cleanly before the scope pill on narrow windows
+	f.headerTitle:SetPoint("RIGHT", scopeBtn, "LEFT", -12, 0)
+	f.headerDesc:SetPoint("RIGHT", scopeBtn, "LEFT", -12, 0)
+
 	local searchBox = CreateFrame("EditBox", nil, searchWrap)
 	searchBox:SetPoint("TOPLEFT", searchWrap, "TOPLEFT", 10, -2)
 	searchBox:SetPoint("BOTTOMRIGHT", searchWrap, "BOTTOMRIGHT", -26, 2)
@@ -530,10 +536,26 @@ function NS:CreateShell()
 	end)
 	clearBtn:Hide()
 
-	searchBox:SetScript("OnTextChanged", function(self)
+	local searchGen = 0
+	searchBox:SetScript("OnTextChanged", function(self, userInput)
 		local txt = self:GetText() or ""
 		placeholder:SetShown(txt == "")
 		clearBtn:SetShown(txt ~= "")
+		if userInput then
+			searchGen = searchGen + 1
+			local myGen = searchGen
+			C_Timer.After(0.15, function()
+				if myGen ~= searchGen or not mainFrame or not mainFrame:IsShown() then return end
+				local curTxt = self:GetText() or ""
+				if activePageID == "search" then
+					if NS.Pages.search and NS.Pages.search.Refresh then
+						NS.Pages.search:Refresh(curTxt)
+					end
+				elseif curTxt:gsub("%s+", "") ~= "" then
+					NS:SelectPage("search", curTxt)
+				end
+			end)
+		end
 	end)
 	searchBox:SetScript("OnEditFocusGained", function()
 		searchWrap.border:SetColor(Theme.BORDER_FOCUS)
@@ -564,18 +586,19 @@ function NS:CreateShell()
 	footerDiv:SetHeight(1)
 
 	f.footerChars = NS:CreateText(footer, 11, Theme.TEXT_MUTED, "LEFT")
-	f.footerChars:SetPoint("LEFT", footer, "LEFT", 16, 0)
+	f.footerChars:SetPoint("LEFT", footer, "LEFT", 14, 0)
 
 	f.footerGold = NS:CreateText(footer, 11, Theme.TEXT_MUTED, "LEFT")
-	f.footerGold:SetPoint("LEFT", f.footerChars, "RIGHT", 24, 0)
+	f.footerGold:SetPoint("LEFT", f.footerChars, "RIGHT", 16, 0)
 
 	f.footerPlayed = NS:CreateText(footer, 11, Theme.TEXT_MUTED, "LEFT")
-	f.footerPlayed:SetPoint("LEFT", f.footerGold, "RIGHT", 24, 0)
+	f.footerPlayed:SetPoint("LEFT", f.footerGold, "RIGHT", 16, 0)
 
 	-- Resize Grip
 	local grip = CreateFrame("Button", nil, footer)
 	grip:SetSize(16, 16)
 	grip:SetPoint("BOTTOMRIGHT", footer, "BOTTOMRIGHT", -2, 2)
+	f.footerPlayed:SetPoint("RIGHT", grip, "LEFT", -6, 0)
 	grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
 	grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
 	grip:SetScript("OnMouseDown", function() f:StartSizing("BOTTOMRIGHT") end)
@@ -586,6 +609,7 @@ function NS:CreateShell()
 			AltTabDB.settings.windowHeight = math.floor(f:GetHeight())
 		end
 		SaveWindowPosition(f)
+		NS:RefreshCurrentPage()
 	end)
 
 	-- Content Viewport
@@ -601,7 +625,15 @@ function NS:CreateShell()
 	end)
 	f.viewport = viewport
 
+	f:HookScript("OnShow", function()
+		if NS.ApplyWindowOpacity then NS:ApplyWindowOpacity() end
+	end)
+	f:HookScript("OnHide", function()
+		if NS.StopMovementFadeTicker then NS:StopMovementFadeTicker() end
+	end)
+
 	mainFrame = f
+	NS:ApplyWindowOpacity()
 	NS:SelectPage(activePageID)
 	return mainFrame
 end
@@ -628,16 +660,115 @@ NS:On("DATA_UPDATED", function()
 	end
 end)
 
+local isPlayerMoving = false
+local moveFadeTicker = nil
+
+function NS:StopMovementFadeTicker()
+	if moveFadeTicker then
+		moveFadeTicker:Cancel()
+		moveFadeTicker = nil
+	end
+end
+
+local function StartMovementFadeTicker()
+	if moveFadeTicker or not mainFrame or not mainFrame:IsShown() then return end
+	if not (AltTabDB and AltTabDB.settings and AltTabDB.settings.fadeWhileMoving ~= false) then return end
+	moveFadeTicker = C_Timer.NewTicker(0.12, function()
+		if not isPlayerMoving or not mainFrame or not mainFrame:IsShown() then
+			NS:StopMovementFadeTicker()
+			return
+		end
+		NS:ApplyWindowOpacity()
+	end)
+end
+
+function NS:ApplyWindowOpacity(previewAlpha)
+	local base = previewAlpha or (AltTabDB and AltTabDB.settings and AltTabDB.settings.windowOpacity) or 1.0
+	base = math.max(0.35, math.min(1.0, tonumber(base) or 1.0))
+	if not previewAlpha and AltTabDB and AltTabDB.settings then
+		AltTabDB.settings.windowOpacity = math.floor(base * 100 + 0.5) / 100
+	end
+	if not mainFrame then return end
+
+	local moving = isPlayerMoving or (type(IsPlayerMoving) == "function" and IsPlayerMoving()) or false
+	local fadeOnMove = AltTabDB and AltTabDB.settings and AltTabDB.settings.fadeWhileMoving ~= false
+	local targetAlpha = base
+	if not previewAlpha and fadeOnMove and moving and not mainFrame:IsMouseOver() then
+		targetAlpha = math.min(base, 0.42)
+	end
+	mainFrame:SetAlpha(targetAlpha)
+end
+
+function NS:ApplyWindowScale(newScale)
+	newScale = math.max(0.70, math.min(1.25, tonumber(newScale) or 1.0))
+	newScale = math.floor(newScale * 100 + 0.5) / 100
+	if AltTabDB and AltTabDB.settings then
+		AltTabDB.settings.windowScale = newScale
+	end
+	if not mainFrame then return end
+
+	local oldScale = mainFrame:GetScale() or 1.0
+	if math.abs(oldScale - newScale) > 0.001 then
+		local point, _, relPoint, x, y = mainFrame:GetPoint(1)
+		mainFrame:SetScale(newScale)
+		if point and relPoint then
+			local nx = (x or 0) * (oldScale / newScale)
+			local ny = (y or 0) * (oldScale / newScale)
+			mainFrame:ClearAllPoints()
+			mainFrame:SetPoint(point, UIParent, relPoint, nx, ny)
+			if AltTabDB and AltTabDB.settings and AltTabDB.settings.windowPos then
+				AltTabDB.settings.windowPos = {
+					point = point,
+					relPoint = relPoint,
+					x = math.floor(nx + 0.5),
+					y = math.floor(ny + 0.5),
+				}
+			end
+		end
+	end
+end
+
+NS:RegisterEvent("PLAYER_STARTED_MOVING", function()
+	isPlayerMoving = true
+	if mainFrame and mainFrame:IsShown() then
+		NS:ApplyWindowOpacity()
+		StartMovementFadeTicker()
+	end
+end)
+
+NS:RegisterEvent("PLAYER_STOPPED_MOVING", function()
+	isPlayerMoving = false
+	NS:StopMovementFadeTicker()
+	if mainFrame and mainFrame:IsShown() then
+		NS:ApplyWindowOpacity()
+	end
+end)
+
+NS:RegisterEvent("PLAYER_REGEN_DISABLED", function()
+	if AltTabDB and AltTabDB.settings and AltTabDB.settings.closeInCombat ~= false then
+		if mainFrame and mainFrame:IsShown() then
+			mainFrame:Hide()
+		end
+	end
+end)
+
 function NS:ResetWindowLayout()
 	if AltTabDB and AltTabDB.settings then
 		AltTabDB.settings.windowWidth = 1040
 		AltTabDB.settings.windowHeight = 660
+		AltTabDB.settings.windowScale = 1.0
+		AltTabDB.settings.windowOpacity = 1.0
 		AltTabDB.settings.windowPos = nil
 	end
 	if mainFrame then
+		mainFrame:SetScale(1.0)
 		mainFrame:SetSize(1040, 660)
 		mainFrame:ClearAllPoints()
 		mainFrame:SetPoint("CENTER")
+		NS:ApplyWindowOpacity()
+		if activePageID == "settings" and NS.Pages.settings and NS.Pages.settings.Refresh then
+			NS.Pages.settings:Refresh()
+		end
 	end
 end
 

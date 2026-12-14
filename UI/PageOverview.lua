@@ -252,13 +252,13 @@ function Page:Create(parent)
 
 	-- Sub-tab bar
 	local subTabs = {
-		{ id = "summary",     label = "Summary",     w = 76 },
-		{ id = "bags",        label = "Bags & Bank", w = 88 },
-		{ id = "professions", label = "Professions", w = 84 },
-		{ id = "currencies",  label = "Currencies",  w = 82 },
-		{ id = "activity",    label = "Activity",    w = 70 },
-		{ id = "cooldowns",   label = "Cooldowns",   w = 82 },
-		{ id = "alerts",      label = "Alerts",      w = 82 },
+		{ id = "summary",     label = "Summary",     w = 72 },
+		{ id = "bags",        label = "Bags & Bank", w = 84 },
+		{ id = "professions", label = "Professions", w = 80 },
+		{ id = "currencies",  label = "Currencies",  w = 78 },
+		{ id = "activity",    label = "Activity",    w = 66 },
+		{ id = "cooldowns",   label = "Cooldowns",   w = 78 },
+		{ id = "alerts",      label = "Alerts",      w = 80 },
 	}
 	f.subButtons = {}
 	local x = 0
@@ -269,7 +269,7 @@ function Page:Create(parent)
 		end)
 		btn:SetPoint("TOPLEFT", f, "TOPLEFT", x, 0)
 		f.subButtons[st.id] = btn
-		x = x + st.w + 5
+		x = x + st.w + 4
 	end
 
 	f.zeroCurrToggle = NS:CreatePillButton(f, "Show Zeroes", 96, 26, function()
@@ -285,6 +285,7 @@ function Page:Create(parent)
 	card:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
 	NS:ApplySolidBG(card, Theme.BG_CARD)
 	NS:ApplyBorder(card, Theme.BORDER)
+	f.card = card
 
 	-- Column Header Row (clips cleanly & scrolls horizontally in sync with body)
 	local headerClip = CreateFrame("ScrollFrame", nil, card)
@@ -327,7 +328,8 @@ function Page:Create(parent)
 	f.emptyAlerts:Hide()
 
 	f.emptyCooldowns = NS:CreateText(card, 12, Theme.TEXT_MUTED, "CENTER")
-	f.emptyCooldowns:SetPoint("CENTER")
+	f.emptyCooldowns:SetPoint("LEFT", card, "LEFT", 24, 0)
+	f.emptyCooldowns:SetPoint("RIGHT", card, "RIGHT", -24, 0)
 	f.emptyCooldowns:SetText("No profession cooldowns recorded yet. Open a profession window on an alt with a cooldown to track it.")
 	f.emptyCooldowns:Hide()
 
@@ -364,6 +366,19 @@ function Page:Refresh(subTabArg)
 	f.zeroCurrToggle:SetShown(currentSubTab == "currencies")
 	f.zeroCurrToggle:SetActive(showZeroCurrencies)
 	f.zeroCurrToggle.label:SetText(showZeroCurrencies and "Hide Zeroes" or "Show Zeroes")
+
+	local availW = f:GetWidth() or 800
+	local wrapCurrToggle = (currentSubTab == "currencies") and (availW > 0 and availW < 670)
+	f.zeroCurrToggle:ClearAllPoints()
+	f.card:ClearAllPoints()
+	if wrapCurrToggle then
+		f.zeroCurrToggle:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -30)
+		f.card:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -64)
+	else
+		f.zeroCurrToggle:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, 0)
+		f.card:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -36)
+	end
+	f.card:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
 
 	-- Currencies matrix view (Rows = Characters + Total row, Columns = Currency icons)
 	if currentSubTab == "currencies" then

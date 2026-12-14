@@ -429,17 +429,18 @@ function Page:Create(parent)
 	subBar:SetPoint("TOPLEFT", charBar, "BOTTOMLEFT", 0, -8)
 	subBar:SetPoint("TOPRIGHT", charBar, "BOTTOMRIGHT", 0, -8)
 	subBar:SetHeight(28)
+	f.subBar = subBar
 
 	f.subButtons = {}
 	local subTabs = {
-		{ id = "containers", label = "Bags & Bank",    w = 84 },
-		{ id = "skills",     label = "Weapons",        w = 66 },
-		{ id = "talents",    label = "Talents",        w = 60 },
-		{ id = "legacy",     label = "Legacy Talents", w = 96 },
-		{ id = "milestones", label = "Milestones",     w = 76 },
-		{ id = "quests",     label = "Quests",         w = 58 },
-		{ id = "mails",      label = "Mailbox",        w = 62 },
-		{ id = "auctions",   label = "Auctions",       w = 64 },
+		{ id = "containers", label = "Bags & Bank",    w = 80 },
+		{ id = "skills",     label = "Weapons",        w = 64 },
+		{ id = "talents",    label = "Talents",        w = 58 },
+		{ id = "legacy",     label = "Legacy Talents", w = 92 },
+		{ id = "milestones", label = "Milestones",     w = 72 },
+		{ id = "quests",     label = "Quests",         w = 54 },
+		{ id = "mails",      label = "Mailbox",        w = 58 },
+		{ id = "auctions",   label = "Auctions",       w = 60 },
 	}
 	local sx = 0
 	for _, st in ipairs(subTabs) do
@@ -447,40 +448,40 @@ function Page:Create(parent)
 			currentSubTab = st.id
 			Page:Refresh()
 		end)
-		btn:SetPoint("LEFT", subBar, "LEFT", sx, 0)
+		btn:SetPoint("TOPLEFT", subBar, "TOPLEFT", sx, 0)
 		f.subButtons[st.id] = btn
-		sx = sx + st.w + 4
+		sx = sx + st.w + 3
 	end
 
 	f.bagsToggle = NS:CreatePillButton(subBar, "Bags", 56, 26, function()
 		showBags = not showBags
 		Page:Refresh()
 	end)
-	f.bagsToggle:SetPoint("RIGHT", subBar, "RIGHT", -136, 0)
+	f.bagsToggle:SetPoint("TOPRIGHT", subBar, "TOPRIGHT", -136, 0)
 
 	f.bankToggle = NS:CreatePillButton(subBar, "Bank", 56, 26, function()
 		showBank = not showBank
 		Page:Refresh()
 	end)
-	f.bankToggle:SetPoint("RIGHT", subBar, "RIGHT", -74, 0)
+	f.bankToggle:SetPoint("TOPRIGHT", subBar, "TOPRIGHT", -74, 0)
 
 	f.keyringToggle = NS:CreatePillButton(subBar, "Keyring", 68, 26, function()
 		showKeyring = not showKeyring
 		Page:Refresh()
 	end)
-	f.keyringToggle:SetPoint("RIGHT", subBar, "RIGHT", 0, 0)
+	f.keyringToggle:SetPoint("TOPRIGHT", subBar, "TOPRIGHT", 0, 0)
 
 	f.investedToggle = NS:CreatePillButton(subBar, "Invested Only", 104, 26, function()
 		investedOnly = not investedOnly
 		Page:Refresh()
 	end)
-	f.investedToggle:SetPoint("RIGHT", subBar, "RIGHT", 0, 0)
+	f.investedToggle:SetPoint("TOPRIGHT", subBar, "TOPRIGHT", 0, 0)
 
 	f.untrainedToggle = NS:CreatePillButton(subBar, "Show Untrained", 114, 26, function()
 		showUntrained = not showUntrained
 		Page:Refresh()
 	end)
-	f.untrainedToggle:SetPoint("RIGHT", subBar, "RIGHT", 0, 0)
+	f.untrainedToggle:SetPoint("TOPRIGHT", subBar, "TOPRIGHT", 0, 0)
 
 	-- Content Card
 	local card = CreateFrame("Frame", nil, f)
@@ -783,6 +784,33 @@ function Page:Refresh(arg)
 	f.untrainedToggle:SetShown(currentSubTab == "skills")
 	f.untrainedToggle:SetActive(showUntrained)
 	f.untrainedToggle.label:SetText(showUntrained and "Show Untrained" or "Hide Untrained")
+
+	local subW = f.subBar:GetWidth() or f:GetWidth() or 800
+	local neededSubW = (currentSubTab == "containers" and 765)
+		or (isTalentTab and 680)
+		or (currentSubTab == "skills" and 690)
+		or 0
+	local wrapSubFilters = (neededSubW > 0) and (subW > 0 and subW < neededSubW)
+	f.bagsToggle:ClearAllPoints()
+	f.bankToggle:ClearAllPoints()
+	f.keyringToggle:ClearAllPoints()
+	f.investedToggle:ClearAllPoints()
+	f.untrainedToggle:ClearAllPoints()
+	if wrapSubFilters then
+		f.subBar:SetHeight(58)
+		f.bagsToggle:SetPoint("BOTTOMLEFT", f.subBar, "BOTTOMLEFT", 0, 0)
+		f.bankToggle:SetPoint("BOTTOMLEFT", f.subBar, "BOTTOMLEFT", 62, 0)
+		f.keyringToggle:SetPoint("BOTTOMLEFT", f.subBar, "BOTTOMLEFT", 124, 0)
+		f.investedToggle:SetPoint("BOTTOMLEFT", f.subBar, "BOTTOMLEFT", 0, 0)
+		f.untrainedToggle:SetPoint("BOTTOMLEFT", f.subBar, "BOTTOMLEFT", 0, 0)
+	else
+		f.subBar:SetHeight(28)
+		f.bagsToggle:SetPoint("TOPRIGHT", f.subBar, "TOPRIGHT", -136, 0)
+		f.bankToggle:SetPoint("TOPRIGHT", f.subBar, "TOPRIGHT", -74, 0)
+		f.keyringToggle:SetPoint("TOPRIGHT", f.subBar, "TOPRIGHT", 0, 0)
+		f.investedToggle:SetPoint("TOPRIGHT", f.subBar, "TOPRIGHT", 0, 0)
+		f.untrainedToggle:SetPoint("TOPRIGHT", f.subBar, "TOPRIGHT", 0, 0)
+	end
 
 	HidePools(f)
 	local char = selectedGUID and AltTabDB.characters[selectedGUID]

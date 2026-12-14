@@ -5,7 +5,7 @@ An account-wide alt manager built specifically for **World of Warcraft Forever**
 ## Highlights
 
 - **Zero-Burden Real-Time Sync:** Automatically tracks inventory, bank, keyring, 19-slot equipment & durability, gold & session `+/-` profit, rested XP, Hearthstone bind & cooldown, professions, skill-up recipes & reagents, cooldowns, currencies, talents, quests, lockouts, in-transit mail, posted auctions, and `/played` (silently, with no chat spam) as you play.
-- **Dual UI Themes:** Ships with a **Blizzard Default** theme (native WoW portrait frame, metallic borders, crimson & gold accents) and a **Modern Dark** theme (obsidian charcoal & emerald), switchable under **Settings**.
+- **Dual UI Themes & Flexible Display Controls:** Ships with a **Blizzard Default** theme (native WoW portrait frame, metallic borders, crimson & gold accents) and a **Modern Dark** theme (obsidian charcoal & emerald), plus **Window Scale (`70%–125%`)**, **Window Opacity (`35%–100%`)**, **Fade While Moving**, **Auto-Close in Combat**, and compact **`760×460` side-by-side resizing** for 1080p, laptop, and ultrawide screens alike.
 - **DataBar (`LibDataBroker-1.1`) & Rich Minimap Launcher:** Works out of the box as a **Broker Plugin** on **EllesmereUI DataBars**, Titan Panel, Bazooka, ChocolateBar, and ElvUI DataTexts (with 5 selectable inline text formats), paired with a rich summary tooltip, session gold tracker, and an optional color-coded **Minimap Alert Badge** dot.
 - **Smart Faction & Ruleset Scoping:** Automatically scopes views and tooltips to your active character's faction and ruleset (e.g., `Alliance · RP`, `Horde · Normal`), with a one-click **Header Switcher Pill** to inspect your other factions, rulesets, or `All Characters` anytime.
 - **Seamless Mailbox Logistics:** Adds a compact **`Alts v`** recipient dropdown inside WoW's Send Mail `"To:"` box (showing each alt's professions and free bag slots) and records packages sent to your own alts into their mailbox inventory immediately on send.
@@ -30,8 +30,8 @@ An account-wide alt manager built specifically for **World of Warcraft Forever**
 - **Reputations:** Cross-alt faction standing matrix with synced horizontal scrolling and hover progress tooltips.
 - **Milestones:** Cross-alt completionist matrix tracking 22 milestones across all characters with 5-tier progression color coding and click-to-inspect drill-down.
 - **Lockouts:** Active raid and dungeon lockouts with clickable character headers, boss progress, and reset timers.
-- **Search:** Instant item search across **Bags, Bank, Keyring, Equipped gear, Mail, and Posted Auctions** with rarity filters and one-click drill-down.
-- **Settings:** Switch themes (`Blizzard Default` / `Modern Dark`), pick your **DataBar / Broker Text** format, toggle the minimap icon, minimap alert badge, mailbox `"Alts"` picker, item/recipe tooltips, and skill-up material tooltips, or reset window layout.
+- **Search:** Live search-as-you-type across **Bags, Bank, Keyring, Equipped gear, Mail, and Posted Auctions** with rarity filters and one-click drill-down.
+- **Settings:** Switch themes (`Blizzard Default` / `Modern Dark`), adjust **Window Scale** (`70%–125%`) and **Window Opacity** (`35%–100%`), pick your **DataBar / Broker Text** format, toggle the minimap icon, minimap alert badge, mailbox `"Alts"` picker, item/recipe tooltips, skill-up material tooltips, **Fade While Moving**, and **Auto-Close in Combat**, or reset window layout.
 
 ## Cross-Alt Item, Recipe & Material Tooltips
 

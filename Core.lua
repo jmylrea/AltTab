@@ -1,7 +1,7 @@
 local addonName, NS = ...
 _G[addonName] = NS
 
-NS.Version = "1.0.1"
+NS.Version = "1.1.0"
 NS.Name = addonName
 NS.Pages = {}
 NS.Callbacks = {}
@@ -1509,6 +1509,10 @@ NS:RegisterEvent("ADDON_LOADED", function(_, loadedName)
 	if AltTabDB.settings.theme == nil then AltTabDB.settings.theme = "blizzard" end
 	if AltTabDB.settings.windowWidth == nil then AltTabDB.settings.windowWidth = 1040 end
 	if AltTabDB.settings.windowHeight == nil then AltTabDB.settings.windowHeight = 660 end
+	if AltTabDB.settings.windowScale == nil then AltTabDB.settings.windowScale = 1.0 end
+	if AltTabDB.settings.windowOpacity == nil then AltTabDB.settings.windowOpacity = 1.0 end
+	if AltTabDB.settings.fadeWhileMoving == nil then AltTabDB.settings.fadeWhileMoving = true end
+	if AltTabDB.settings.closeInCombat == nil then AltTabDB.settings.closeInCombat = true end
 	if AltTabDB.settings.sortKey == nil then AltTabDB.settings.sortKey = "level" end
 	if AltTabDB.settings.sortAsc == nil then AltTabDB.settings.sortAsc = false end
 	if AltTabDB.settings.brokerTextMode == nil then AltTabDB.settings.brokerTextMode = "alerts_gold" end
