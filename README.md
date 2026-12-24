@@ -4,7 +4,7 @@ An account-wide alt manager built specifically for **World of Warcraft Forever**
 
 ## Highlights
 
-- **Zero-Burden Real-Time Sync:** Automatically tracks inventory, bank, keyring, 19-slot equipment & durability, gold & session `+/-` profit, rested XP, Hearthstone bind & cooldown, professions, skill-up recipes & reagents, cooldowns, currencies, talents, quests, lockouts, in-transit mail, posted auctions, and `/played` (silently, with no chat spam) as you play.
+- **Zero-Burden Real-Time Sync:** Automatically tracks inventory, bank, keyring, 19-slot equipment & durability, gold & session `+/-` profit, rested XP, active & Chronobooned **World Buffs**, Hearthstone bind & cooldown, professions, skill-up recipes & reagents, cooldowns, currencies, talents, quests, lockouts, in-transit mail, posted auctions, and `/played` (silently, with no chat spam) as you play.
 - **Dual UI Themes & Flexible Display Controls:** Ships with a **Blizzard Default** theme (native WoW portrait frame, metallic borders, crimson & gold accents) and a **Modern Dark** theme (obsidian charcoal & emerald), plus **Window Scale (`70%–125%`)**, **Window Opacity (`35%–100%`)**, **Fade While Moving**, **Auto-Close in Combat**, and compact **`760×460` side-by-side resizing** for 1080p, laptop, and ultrawide screens alike.
 - **DataBar (`LibDataBroker-1.1`) & Rich Minimap Launcher:** Works out of the box as a **Broker Plugin** on **EllesmereUI DataBars**, Titan Panel, Bazooka, ChocolateBar, and ElvUI DataTexts (with 5 selectable inline text formats), paired with a rich summary tooltip, session gold tracker, and an optional color-coded **Minimap Alert Badge** dot.
 - **Smart Faction & Ruleset Scoping:** Automatically scopes views and tooltips to your active character's faction and ruleset (e.g., `Alliance · RP`, `Horde · Normal`), with a one-click **Header Switcher Pill** to inspect your other factions, rulesets, or `All Characters` anytime.
@@ -13,7 +13,7 @@ An account-wide alt manager built specifically for **World of Warcraft Forever**
 ## Pages & Features
 
 - **Overview**
-  - **Summary:** Persisted sortable character table with class-colored names, decimal level progress (e.g., `34.6`), average item level, color-coded gear **Durability %**, live + offline **Rested XP %** (accounting for Legacy Talent rested bonuses), gold, current location, **Hearthstone** bind location & cooldown, and last seen status.
+  - **Summary:** Persisted sortable character table with class-colored names, decimal level progress (e.g., `34.6`), average item level, color-coded gear **Durability %**, live + offline **Rested XP %** (accounting for Legacy Talent rested bonuses), active & Chronobooned **World Buffs** (icons + shortest remaining timer, pausing offline and ticking live online), gold, current location, **Hearthstone** bind location & cooldown, and last seen status.
   - **Bags & Bank:** Per-slot bag and Forever `48`-slot default bank + extra bank bag breakdown alongside color-tiered free/total capacity.
   - **Professions:** Icon-aligned primary and secondary skills (including **First Aid**, **Cooking**, and **Fishing**) color-coded by progression tier (`0–74` grey, `75–149` red, `150–224` orange, `225–299` yellow, `300` green). Hovering any profession cell reveals **learned Orange / Yellow / Green skill-up recipes**, required reagents, cap warnings, and how many crafts are available on that alt vs across your other alts.
   - **Currencies:** Account-wide currency matrix with icon headers, native currency tooltips, and account totals.

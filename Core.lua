@@ -1,7 +1,7 @@
 local addonName, NS = ...
 _G[addonName] = NS
 
-NS.Version = "1.1.0"
+NS.Version = "1.2.0"
 NS.Name = addonName
 NS.Pages = {}
 NS.Callbacks = {}
@@ -666,6 +666,88 @@ function NS:GetActiveLockoutCount(char, now)
 	return count
 end
 
+function NS:GetWorldBuffColorHex(remaining, booned)
+	if booned then
+		return "|cff4fc3f7" -- Chronobooned (icy cyan)
+	end
+	remaining = tonumber(remaining) or 0
+	if remaining >= 2700 then
+		return "|cff00d99b" -- Emerald (45m+)
+	elseif remaining >= 900 then
+		return "|cffffd740" -- Yellow (15m-44m)
+	elseif remaining >= 300 then
+		return "|cffff9b42" -- Orange (5m-14m)
+	else
+		return "|cffeb4f4f" -- Red (<5m)
+	end
+end
+
+function NS:FormatBuffTimerCompact(seconds)
+	seconds = tonumber(seconds) or 0
+	if seconds <= 0 then return "--" end
+	if seconds >= 3600 then
+		local h = math.floor(seconds / 3600)
+		local m = math.floor((seconds % 3600) / 60)
+		return string.format("%dh%02dm", h, m)
+	elseif seconds >= 60 then
+		return string.format("%dm", math.floor((seconds + 30) / 60))
+	else
+		return string.format("%ds", math.max(1, math.floor(seconds)))
+	end
+end
+
+function NS:GetCharacterWorldBuffs(char, now)
+	local active = {}
+	if not char or type(char.worldBuffs) ~= "table" or #char.worldBuffs == 0 then
+		return active, nil, false, false
+	end
+	now = now or time()
+	local isOnline = (char.guid ~= nil and char.guid == NS:GetCurrentGUID())
+	local minUnbooned = nil
+	local minBooned = nil
+	local hasUnbooned = false
+
+	for i = 1, #char.worldBuffs do
+		local wb = char.worldBuffs[i]
+		if wb then
+			local rem = tonumber(wb.remaining) or 0
+			local keep = false
+			if wb.booned then
+				keep = true
+				if rem > 0 and (not minBooned or rem < minBooned) then
+					minBooned = rem
+				end
+			else
+				if isOnline then
+					local elapsed = math.max(0, now - (tonumber(wb.scannedAt) or now))
+					rem = rem - elapsed
+				end
+				if rem > 0 then
+					keep = true
+					hasUnbooned = true
+					if not minUnbooned or rem < minUnbooned then
+						minUnbooned = rem
+					end
+				end
+			end
+			if keep then
+				active[#active + 1] = {
+					key = wb.key,
+					name = wb.name or "World Buff",
+					icon = wb.icon or "Interface\\Icons\\INV_Misc_QuestionMark",
+					remaining = math.max(0, rem),
+					booned = wb.booned and true or false,
+					order = wb.order or 99,
+				}
+			end
+		end
+	end
+
+	local allBooned = (#active > 0) and (not hasUnbooned)
+	local minRemaining = hasUnbooned and minUnbooned or minBooned
+	return active, minRemaining, allBooned, isOnline
+end
+
 local function GetCharacterSortValue(char, sortKey, now, curGUID, maxLevel)
 	if sortKey == "name" then
 		return char.name or ""
@@ -683,6 +765,10 @@ local function GetCharacterSortValue(char, sortKey, now, curGUID, maxLevel)
 		if (char.level or 1) >= maxLevel then return nil end
 		local _, totalRest = NS:GetCharacterRestedInfo(char)
 		return (totalRest or 0) / math.max(1, char.xpMax or 1)
+	elseif sortKey == "worldBuffs" then
+		local buffs, minRem = NS:GetCharacterWorldBuffs(char, now)
+		if #buffs == 0 then return nil end
+		return (#buffs * 100000) + (minRem or 0)
 	elseif sortKey == "money" then
 		return char.money or 0
 	elseif sortKey == "zone" then

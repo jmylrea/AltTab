@@ -23,15 +23,16 @@ end
 
 local COLUMNS = {
 	summary = {
-		{ key = "name",         label = "Character",  w = 150, align = "LEFT" },
-		{ key = "level",        label = "Lvl",        w = 40,  align = "CENTER" },
-		{ key = "avgItemLevel", label = "iLvl",       w = 44,  align = "CENTER" },
-		{ key = "durability",   label = "Dur",        w = 46,  align = "CENTER" },
-		{ key = "restXP",       label = "Rested",     w = 54,  align = "CENTER" },
-		{ key = "money",        label = "Gold",       w = 112, align = "RIGHT" },
-		{ key = "zone",         label = "Location",   w = 122, align = "LEFT" },
-		{ key = "bindLocation", label = "Hearth",     w = 112, align = "LEFT" },
-		{ key = "lastSeen",     label = "Last Seen",  w = 66,  align = "RIGHT" },
+		{ key = "name",         label = "Character",  w = 142, align = "LEFT" },
+		{ key = "level",        label = "Lvl",        w = 38,  align = "CENTER" },
+		{ key = "avgItemLevel", label = "iLvl",       w = 40,  align = "CENTER" },
+		{ key = "durability",   label = "Dur",        w = 42,  align = "CENTER" },
+		{ key = "restXP",       label = "Rested",     w = 50,  align = "CENTER" },
+		{ key = "worldBuffs",   label = "Buffs",      w = 94,  align = "LEFT" },
+		{ key = "money",        label = "Gold",       w = 104, align = "RIGHT" },
+		{ key = "zone",         label = "Location",   w = 104, align = "LEFT" },
+		{ key = "bindLocation", label = "Hearth",     w = 98,  align = "LEFT" },
+		{ key = "lastSeen",     label = "Last Seen",  w = 62,  align = "RIGHT" },
 	},
 	bags = {
 		{ key = "name",      label = "Character",  w = 155, align = "LEFT" },
@@ -161,6 +162,33 @@ local function GetCellValue(char, key)
 		local col = GetRestedColorHex(pct, totalRest, maxRest, isFull)
 		local warn = (not char.isResting and not isFull) and " |cffffd740!|r" or ""
 		return col .. pct .. "%|r" .. warn
+	elseif key == "worldBuffs" then
+		local buffs, minRem, allBooned = NS:GetCharacterWorldBuffs(char)
+		if #buffs == 0 then
+			return "|cff555d6b--|r"
+		end
+		local maxIcons = (#buffs <= 3) and #buffs or 2
+		local parts = {}
+		for i = 1, maxIcons do
+			local ic = buffs[i].icon or "Interface\\Icons\\INV_Misc_QuestionMark"
+			parts[#parts + 1] = string.format("|T%s:14:14:0:0:64:64:4:60:4:60|t", tostring(ic))
+		end
+		if #buffs > maxIcons then
+			parts[#parts + 1] = string.format("|cff99a5b8+%d|r", #buffs - maxIcons)
+		end
+		local col = NS:GetWorldBuffColorHex(minRem, allBooned)
+		local timerStr
+		if minRem and minRem > 0 then
+			timerStr = col .. NS:FormatBuffTimerCompact(minRem) .. "|r"
+		elseif allBooned then
+			timerStr = "|cff4fc3f7Boon|r"
+		else
+			timerStr = ""
+		end
+		if timerStr ~= "" then
+			return table.concat(parts, "") .. " " .. timerStr
+		end
+		return table.concat(parts, "")
 	elseif key == "money" then
 		return NS:FormatMoney(char.money)
 	elseif key == "zone" then
@@ -339,7 +367,63 @@ function Page:Create(parent)
 	f.emptyCurrencies:Hide()
 
 	self.ui = f
+
+	-- Refresh live timers (such as online World Buff countdowns) while Overview is visible
+	f:SetScript("OnShow", function(self)
+		if self.liveTicker then self.liveTicker:Cancel() end
+		self.liveTicker = C_Timer.NewTicker(15, function()
+			if self:IsShown() then
+				Page:Refresh()
+			end
+		end)
+	end)
+	f:SetScript("OnHide", function(self)
+		if self.liveTicker then
+			self.liveTicker:Cancel()
+			self.liveTicker = nil
+		end
+	end)
+
 	return f
+end
+
+local function AddWorldBuffLinesToTooltip(tooltip, char, standalone)
+	local buffs, _, _, isOnline = NS:GetCharacterWorldBuffs(char)
+	if #buffs == 0 then return false end
+
+	if standalone then
+		tooltip:AddDoubleLine(
+			NS:ColorizeClass(char.name, char.classFile),
+			string.format("|cff00d99bWorld Buffs (%d)|r", #buffs)
+		)
+		if isOnline then
+			tooltip:AddLine("Online — timers ticking live", 0.0, 0.85, 0.61)
+		else
+			tooltip:AddLine("Offline — buff timers paused until login", 0.62, 0.68, 0.76)
+		end
+		tooltip:AddLine(" ")
+	else
+		tooltip:AddLine(" ")
+		local stateNote = isOnline and "|cff00d99b(Live)|r" or "|cff8892a4(Paused Offline)|r"
+		tooltip:AddDoubleLine("World Buffs:", stateNote, 0.0, 0.85, 0.61, 1, 1, 1)
+	end
+
+	for i = 1, #buffs do
+		local wb = buffs[i]
+		local iconTag = string.format("|T%s:15:15:0:0:64:64:4:60:4:60|t ", tostring(wb.icon or "Interface\\Icons\\INV_Misc_QuestionMark"))
+		local boonTag = wb.booned and " |cff4fc3f7[Booned]|r" or ""
+		local col = NS:GetWorldBuffColorHex(wb.remaining, wb.booned)
+		local right
+		if wb.remaining and wb.remaining > 0 then
+			right = col .. NS:FormatDuration(wb.remaining) .. "|r"
+		elseif wb.booned then
+			right = "|cff4fc3f7Stored|r"
+		else
+			right = "|cff666d7a--|r"
+		end
+		tooltip:AddDoubleLine(iconTag .. "|cffffffff" .. (wb.name or "World Buff") .. "|r" .. boonTag, right, 1, 1, 1, 1, 1, 1)
+	end
+	return true
 end
 
 function Page:Refresh(subTabArg)
@@ -993,6 +1077,7 @@ function Page:Refresh(subTabArg)
 					GameTooltip:AddLine("Not in a rested area (1/4 offline rate)", 0.95, 0.45, 0.35)
 				end
 			end
+			AddWorldBuffLinesToTooltip(GameTooltip, char, false)
 			if char.professions and (char.professions.prof1 or char.professions.prof2) then
 				GameTooltip:AddLine(" ")
 				GameTooltip:AddLine("Professions:", 0.0, 0.85, 0.61)
@@ -1038,6 +1123,7 @@ function Page:Refresh(subTabArg)
 			local fs = row.cells[cIdx]
 			if not fs then
 				fs = NS:CreateText(row, 11, Theme.TEXT_PRIMARY, "LEFT")
+				fs:SetWordWrap(false)
 				row.cells[cIdx] = fs
 			end
 			fs:ClearAllPoints()
@@ -1047,7 +1133,40 @@ function Page:Refresh(subTabArg)
 			fs:SetText(GetCellValue(char, col.key))
 			fs:Show()
 
-			if currentSubTab == "professions" and col.key ~= "name" then
+			if currentSubTab == "summary" and col.key == "worldBuffs" then
+				local wbList = NS:GetCharacterWorldBuffs(char)
+				if #wbList > 0 then
+					local hb = row.profHitBtns[cIdx]
+					if not hb then
+						hb = CreateFrame("Button", nil, row)
+						hb:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+						row.profHitBtns[cIdx] = hb
+					end
+					hb:ClearAllPoints()
+					hb:SetPoint("LEFT", row, "LEFT", cx, 0)
+					hb:SetSize(col.w, rowH)
+					hb:SetScript("OnEnter", function(self)
+						row.bg:SetVertexColor(Theme.BG_ROW_HOVER[1], Theme.BG_ROW_HOVER[2], Theme.BG_ROW_HOVER[3], 0.85)
+						GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+						AddWorldBuffLinesToTooltip(GameTooltip, char, true)
+						GameTooltip:AddLine(" ")
+						GameTooltip:AddLine("Left-click to inspect character", 0.0, 0.85, 0.61)
+						GameTooltip:Show()
+					end)
+					hb:SetScript("OnLeave", function()
+						row.bg:SetVertexColor(Theme.BG_ROW_ALT[1], Theme.BG_ROW_ALT[2], Theme.BG_ROW_ALT[3], row.baseAlpha)
+						GameTooltip:Hide()
+					end)
+					hb:SetScript("OnClick", function(_, mouseBtn)
+						if mouseBtn == "LeftButton" then
+							NS:InspectCharacter(char.guid, "containers")
+						elseif mouseBtn == "RightButton" then
+							NS:PromptDeleteCharacter(char)
+						end
+					end)
+					hb:Show()
+				end
+			elseif currentSubTab == "professions" and col.key ~= "name" then
 				local prof = char.professions and char.professions[col.key]
 				local hasProf = prof and prof.name and (col.key == "prof1" or col.key == "prof2" or (prof.rank or 0) > 0)
 				if hasProf then

@@ -1,7 +1,6 @@
-## v1.1.0
+## v1.2.0
 
 ### New & Improved
-- **Window Scale & Opacity Sliders:** Added `Window Scale` (`70%–125%`) and `Window Opacity` (`35%–100%`) sliders under `Settings → Appearance & Theme` so you can tailor AltTab comfortably to 1080p, laptop, or ultrawide displays.
-- **Fade While Moving & Auto-Close in Combat:** Added configurable toggles under `Settings → Interface & Behavior` to automatically dim the window while moving (restoring full opacity on mouseover) and hide it upon entering combat.
-- **Compact Side-by-Side Resizing (`760 × 460`):** Lowered the minimum resize dimensions with responsive sub-tab filter wrapping so AltTab fits cleanly beside the Auction House, Bank, or Mailbox.
-- **Live Search-As-You-Type:** Typing in the header search box now filters cross-alt search results automatically without needing to press `Enter`.
+- **World Buff Tracking on Summary:** Added a compact, sortable `Buffs` column to `Overview → Summary` showing cropped icons for active & Chronobooned World Buffs paired with a color-coded shortest remaining timer.
+- **Full World Buff Hover Breakdown:** Hovering the `Buffs` cell (or character row) lists every active World Buff with its icon, full name, exact remaining time, `[Booned]` status, and whether timers are ticking live or paused offline.
+- **Pause-Aware Offline Timers:** World Buff durations automatically freeze on logout so offline alts retain their exact remaining buff time while your active character ticks down live.

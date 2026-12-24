@@ -1543,6 +1543,264 @@ function NS:ScanMilestones()
 	}
 end
 
+-- World Buff Tracking (Classic + Chronoboon + Forever world buffs, pause-aware offline timers, 12.x secret-value safe)
+local isSecret = issecretvalue or function() return false end
+
+local WORLD_BUFF_DEFS = {
+	{ key = "dragonslayer",  order = 1,  name = "Rallying Cry of the Dragonslayer", icon = "Interface\\Icons\\INV_Misc_Head_Dragon_01",       spells = { 22888, 355366 }, boonMatch = "dragonslayer" },
+	{ key = "zandalar",      order = 2,  name = "Spirit of Zandalar",               icon = "Interface\\Icons\\Ability_Creature_Poison_05",    spells = { 24425, 355365 }, boonMatch = "zandalar" },
+	{ key = "warchief",      order = 3,  name = "Warchief's Blessing",              icon = "Interface\\Icons\\Spell_Arcane_TeleportOrgrimmar", spells = { 16609, 355363 }, boonMatch = "warchief" },
+	{ key = "stormwind",     order = 4,  name = "Might of Stormwind",               icon = "Interface\\Icons\\Spell_Arcane_TeleportStormwind", spells = { 460939, 460940 }, boonMatch = "might of stormwind" },
+	{ key = "songflower",    order = 5,  name = "Songflower Serenade",              icon = "Interface\\Icons\\Spell_Holy_MindVision",         spells = { 15366, 355364 }, boonMatch = "songflower" },
+	{ key = "moldar",        order = 6,  name = "Mol'dar's Moxie",                  icon = "Interface\\Icons\\Spell_Nature_MassTeleport",     spells = { 22818, 355359 }, boonMatch = "moxie" },
+	{ key = "fengus",        order = 7,  name = "Fengus' Ferocity",                 icon = "Interface\\Icons\\Spell_Nature_UndyingStrength",  spells = { 22817, 355358 }, boonMatch = "ferocity" },
+	{ key = "slipkik",       order = 8,  name = "Slip'kik's Savvy",                 icon = "Interface\\Icons\\Spell_Holy_LesserHeal02",       spells = { 22820, 355360 }, boonMatch = "savvy" },
+	{ key = "dmf",           order = 9,  name = "Sayge's Dark Fortune",             icon = "Interface\\Icons\\INV_Misc_Orb_02",               spells = { 23768, 23769, 23767, 23766, 23738, 23737, 23736, 23735, 355357 }, boonMatch = "sayge", prefixMatch = "sayge's dark fortune" },
+	{ key = "firefest_fury", order = 10, name = "Fire Festival Fury",               icon = "Interface\\Icons\\INV_SummerFest_FireDrink",      spells = { 29338 } },
+	{ key = "firefest_fort", order = 11, name = "Fire Festival Fortitude",          icon = "Interface\\Icons\\INV_SummerFest_FireSpirit",     spells = { 29235 } },
+	{ key = "ribbon_dance",  order = 12, name = "Ribbon Dance",                     icon = "Interface\\Icons\\INV_SummerFest_Symbol_Medium",  spells = { 29175 } },
+	{ key = "wickerman",     order = 13, name = "Invocation of the Wickerman",      icon = "Interface\\Icons\\Spell_Shadow_Requiem",          spells = { 24705 } },
+	{ key = "silithyst",     order = 14, name = "Traces of Silithyst",              icon = "Interface\\Icons\\Spell_Nature_TimeStop",         spells = { 29534 } },
+	{ key = "lordaeron",     order = 15, name = "Echoes of Lordaeron",              icon = "Interface\\Icons\\INV_BannerPVP_02",              spells = { 11413, 11414, 11415, 29520 } },
+	{ key = "blackfathom",   order = 16, name = "Boon of Blackfathom",              icon = "Interface\\Icons\\INV_Misc_Orb_04",               spells = { 430947 } },
+	{ key = "ashenvale",     order = 17, name = "Ashenvale Rallying Cry",           icon = "Interface\\Icons\\INV_Misc_Horn_02",              spells = { 430352 } },
+	{ key = "inspiration",   order = 18, name = "Spark of Inspiration",             icon = "Interface\\Icons\\Spell_Nature_LightningOverload", spells = { 438536, 438537 } },
+	{ key = "temple_fervor", order = 19, name = "Fervor of the Temple Explorer",    icon = "Interface\\Icons\\INV_Enchant_EssenceAstralLarge", spells = { 446695, 446698 } },
+}
+
+local CHRONOBOON_AURA_SPELL = 349981
+local WORLD_BUFF_BY_SPELL = {}
+local WORLD_BUFF_BY_NAME = {}
+for _, def in ipairs(WORLD_BUFF_DEFS) do
+	WORLD_BUFF_BY_NAME[def.name:lower()] = def
+	if def.spells then
+		for _, sid in ipairs(def.spells) do
+			WORLD_BUFF_BY_SPELL[sid] = def
+		end
+	end
+end
+
+local function MatchWorldBuffDef(spellID, auraName)
+	if spellID and not isSecret(spellID) and WORLD_BUFF_BY_SPELL[spellID] then
+		return WORLD_BUFF_BY_SPELL[spellID]
+	end
+	if auraName and not isSecret(auraName) and type(auraName) == "string" then
+		local lower = auraName:lower()
+		if WORLD_BUFF_BY_NAME[lower] then
+			return WORLD_BUFF_BY_NAME[lower]
+		end
+		for _, def in ipairs(WORLD_BUFF_DEFS) do
+			if def.prefixMatch and lower:sub(1, #def.prefixMatch) == def.prefixMatch then
+				return def
+			end
+		end
+	end
+	return nil
+end
+
+local function ParseBoonDurationFromLine(lowerLine)
+	local hrs = tonumber(lowerLine:match("(%d+)%s*hour")) or tonumber(lowerLine:match("(%d+)%s*hr"))
+	local mins = tonumber(lowerLine:match("(%d+)%s*min"))
+	local secs = tonumber(lowerLine:match("(%d+)%s*sec"))
+	if not hrs and not mins and not secs then
+		hrs, mins = lowerLine:match("(%d+)h%s*(%d+)m")
+		hrs = tonumber(hrs)
+		mins = tonumber(mins)
+		if not hrs then
+			mins = tonumber(lowerLine:match("(%d+)m"))
+		end
+	end
+	local total = ((hrs or 0) * 3600) + ((mins or 0) * 60) + (secs or 0)
+	return total
+end
+
+local function ExtractChronoboonBuffs(aura, auraIndex, byKey, now)
+	local added = 0
+	if C_TooltipInfo then
+		local okTT, ttData
+		if aura and aura.auraInstanceID and not isSecret(aura.auraInstanceID) and C_TooltipInfo.GetUnitBuffByAuraInstanceID then
+			okTT, ttData = pcall(C_TooltipInfo.GetUnitBuffByAuraInstanceID, "player", aura.auraInstanceID)
+		end
+		if (not okTT or not ttData) and auraIndex and C_TooltipInfo.GetUnitBuff then
+			okTT, ttData = pcall(C_TooltipInfo.GetUnitBuff, "player", auraIndex, "HELPFUL")
+		end
+		if okTT and ttData and type(ttData.lines) == "table" then
+			for _, line in ipairs(ttData.lines) do
+				local txt = line and line.leftText
+				if txt and not isSecret(txt) and type(txt) == "string" then
+					local lower = txt:lower()
+					for _, def in ipairs(WORLD_BUFF_DEFS) do
+						if def.boonMatch and lower:find(def.boonMatch, 1, true) then
+							local dur = ParseBoonDurationFromLine(lower)
+							local key = def.key .. "_boon"
+							if not byKey[key] then
+								byKey[key] = {
+									key = def.key,
+									name = def.name,
+									icon = def.icon,
+									remaining = dur,
+									scannedAt = now,
+									booned = true,
+									order = def.order,
+								}
+								added = added + 1
+							end
+							break
+						end
+					end
+				end
+			end
+		end
+	end
+
+	if added > 0 then
+		byKey["chronoboon"] = nil
+	else
+		local aName = (aura and aura.name and not isSecret(aura.name) and aura.name) or "Chronobooned World Buffs"
+		local aIcon = (aura and aura.icon and not isSecret(aura.icon) and aura.icon) or "Interface\\Icons\\INV_Misc_Performances_01"
+		byKey["chronoboon"] = {
+			key = "chronoboon",
+			name = aName,
+			icon = aIcon,
+			remaining = 0,
+			scannedAt = now,
+			booned = true,
+			order = 20,
+		}
+	end
+end
+
+local function FreezeWorldBuffTimers(char)
+	if not char or type(char.worldBuffs) ~= "table" then return end
+	local now = time()
+	local kept = {}
+	for i = 1, #char.worldBuffs do
+		local wb = char.worldBuffs[i]
+		if wb then
+			if wb.booned then
+				kept[#kept + 1] = wb
+			else
+				local elapsed = math.max(0, now - (tonumber(wb.scannedAt) or now))
+				local rem = (tonumber(wb.remaining) or 0) - elapsed
+				if rem > 0 then
+					wb.remaining = rem
+					wb.scannedAt = now
+					kept[#kept + 1] = wb
+				end
+			end
+		end
+	end
+	char.worldBuffs = (#kept > 0) and kept or nil
+end
+
+local function HaveWorldBuffsMeaningfullyChanged(oldList, newList)
+	local oldN = (type(oldList) == "table") and #oldList or 0
+	local newN = (type(newList) == "table") and #newList or 0
+	if oldN ~= newN then return true end
+	for i = 1, newN do
+		local a, b = oldList[i], newList[i]
+		if not a or not b then return true end
+		if a.key ~= b.key or (a.booned and true or false) ~= (b.booned and true or false) then
+			return true
+		end
+		if not b.booned then
+			local elapsed = math.max(0, (b.scannedAt or 0) - (a.scannedAt or 0))
+			local expected = math.max(0, (a.remaining or 0) - elapsed)
+			if math.abs((b.remaining or 0) - expected) > 5 then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+function NS:ScanWorldBuffs()
+	local char = EnsureChar()
+	if not char then return false end
+	-- Skip direct aura reads during combat lockdown (12.x secret-value / restriction safety)
+	if InCombatLockdown and InCombatLockdown() then
+		return false
+	end
+	if not C_UnitAuras then return false end
+
+	local now = time()
+	local nowGT = GetTime()
+	local byKey = {}
+
+	local function RecordAura(aura, auraIndex)
+		if not aura or type(aura) ~= "table" then return end
+		local sid = aura.spellId
+		local aName = aura.name
+		if (sid and isSecret(sid)) or (aName and isSecret(aName)) then return end
+
+		if sid == CHRONOBOON_AURA_SPELL or (type(aName) == "string" and aName:lower():find("chronoboon displacer", 1, true)) then
+			ExtractChronoboonBuffs(aura, auraIndex, byKey, now)
+			return
+		end
+
+		local def = MatchWorldBuffDef(sid, aName)
+		if not def or byKey[def.key] then return end
+
+		local exp = aura.expirationTime
+		if not exp or isSecret(exp) or type(exp) ~= "number" or exp <= 0 then return end
+		if exp > (nowGT + 4000000) then
+			exp = exp - 4294967.296
+		end
+		local rem = math.floor((exp - nowGT) + 0.5)
+		if rem <= 0 then return end
+
+		local icon = (aura.icon and not isSecret(aura.icon) and aura.icon) or def.icon
+		local displayName = (def.prefixMatch and type(aName) == "string" and aName ~= "") and aName or def.name
+		byKey[def.key] = {
+			key = def.key,
+			name = displayName,
+			icon = icon,
+			remaining = rem,
+			scannedAt = now,
+			booned = false,
+			order = def.order,
+		}
+	end
+
+	-- Fast O(1) lookup for known world buff spell IDs
+	if C_UnitAuras.GetPlayerAuraBySpellID then
+		for sid in pairs(WORLD_BUFF_BY_SPELL) do
+			local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, sid)
+			if ok and aura then RecordAura(aura, nil) end
+		end
+		local okBoon, boonAura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, CHRONOBOON_AURA_SPELL)
+		if okBoon and boonAura then RecordAura(boonAura, nil) end
+	end
+
+	-- Index scan fallback to catch custom Forever spell IDs matching canonical world buff names
+	if C_UnitAuras.GetAuraDataByIndex then
+		for i = 1, 64 do
+			local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
+			if not ok or not aura then break end
+			RecordAura(aura, i)
+		end
+	end
+
+	local list = {}
+	for _, entry in pairs(byKey) do
+		list[#list + 1] = entry
+	end
+	table.sort(list, function(a, b)
+		if (a.booned and true or false) ~= (b.booned and true or false) then
+			return not a.booned
+		end
+		if (a.order or 99) ~= (b.order or 99) then
+			return (a.order or 99) < (b.order or 99)
+		end
+		return (a.name or "") < (b.name or "")
+	end)
+
+	local prev = char.worldBuffs
+	local changed = HaveWorldBuffsMeaningfullyChanged(prev, list)
+	char.worldBuffs = (#list > 0) and list or nil
+	return changed
+end
+
 function NS:ScanAll()
 	NS:ScanCharacterInfo()
 	NS:ScanEquipment(false)
@@ -1557,6 +1815,7 @@ function NS:ScanAll()
 	NS:ScanLegacyTalents()
 	NS:ScanItemCooldowns()
 	NS:ScanMilestones()
+	NS:ScanWorldBuffs()
 	NS:Fire("DATA_UPDATED")
 end
 
@@ -1614,13 +1873,32 @@ NS:RegisterEvent("PLAYER_ENTERING_WORLD", function()
 end)
 
 -- On PLAYER_LOGOUT, WoW can return 0/nil for GetMoney() and GetXPExhaustion(),
--- so only stamp lastSeen here without overwriting gold, rested XP, or bags!
+-- so only stamp lastSeen and freeze elapsed online World Buff timers here!
 NS:RegisterEvent("PLAYER_LOGOUT", function()
 	local char = EnsureChar()
 	if char then
+		FreezeWorldBuffTimers(char)
 		char.lastSeen = time()
 	end
 end)
+
+local function ScheduleWorldBuffScan()
+	ScheduleScan("worldBuffs", 0.35, function()
+		if NS:ScanWorldBuffs() then
+			NS:Fire("DATA_UPDATED")
+		end
+	end)
+end
+
+NS:RegisterEvent("UNIT_AURA", function(_, unit)
+	if not unit or isSecret(unit) or unit ~= "player" then return end
+	if InCombatLockdown and InCombatLockdown() then return end
+	ScheduleWorldBuffScan()
+end)
+
+NS:RegisterEvent("PLAYER_REGEN_ENABLED", ScheduleWorldBuffScan)
+NS:RegisterEvent("PLAYER_ALIVE", ScheduleWorldBuffScan)
+NS:RegisterEvent("PLAYER_UNGHOST", ScheduleWorldBuffScan)
 
 local function ScheduleCharInfo()
 	ScheduleScan("charInfo", 0.2, function()
