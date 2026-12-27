@@ -1,7 +1,7 @@
 local addonName, NS = ...
 _G[addonName] = NS
 
-NS.Version = "1.2.0"
+NS.Version = "1.3.0"
 NS.Name = addonName
 NS.Pages = {}
 NS.Callbacks = {}
@@ -68,6 +68,16 @@ end
 
 function NS:GetCurrentGUID()
 	return UnitGUID("player")
+end
+
+function NS:IsAttuneAvailable()
+	local loaded = false
+	if C_AddOns and type(C_AddOns.IsAddOnLoaded) == "function" then
+		loaded = C_AddOns.IsAddOnLoaded("Attune") and true or false
+	elseif type(IsAddOnLoaded) == "function" then
+		loaded = IsAddOnLoaded("Attune") and true or false
+	end
+	return loaded and type(Attune_DB) == "table" and type(Attune_Data) == "table" and type(Attune_Data.attunes) == "table"
 end
 
 local function GetServerIDFromGUID(guid)
@@ -1494,17 +1504,19 @@ function NS:CollectAlerts()
 			})
 		end
 
-		-- 4. Profession Cooldowns Ready
+		-- 4. Cooldowns Ready (Professions & Legacy Talents)
 		if char.cooldowns then
 			for _, cd in pairs(char.cooldowns) do
 				if cd.expiresAt and now >= cd.expiresAt then
+					local isLegacy = (cd.category == "legacy")
 					local profTag = (cd.profession and cd.profession ~= "") and (" (" .. cd.profession .. ")") or ""
 					table.insert(alerts, {
 						severity = 3,
-						tag = "CRAFT",
+						tag = isLegacy and "LEGACY" or "CRAFT",
+						isCooldown = true,
 						char = char,
-						message = string.format("%s%s cooldown is ready!", cd.name or "Profession", profTag),
-						targetSubTab = "containers",
+						message = string.format("%s%s cooldown is ready!", cd.name or "Cooldown", profTag),
+						targetSubTab = isLegacy and "legacy" or "containers",
 					})
 				end
 			end

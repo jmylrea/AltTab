@@ -358,7 +358,7 @@ function Page:Create(parent)
 	f.emptyCooldowns = NS:CreateText(card, 12, Theme.TEXT_MUTED, "CENTER")
 	f.emptyCooldowns:SetPoint("LEFT", card, "LEFT", 24, 0)
 	f.emptyCooldowns:SetPoint("RIGHT", card, "RIGHT", -24, 0)
-	f.emptyCooldowns:SetText("No profession cooldowns recorded yet. Open a profession window on an alt with a cooldown to track it.")
+	f.emptyCooldowns:SetText("No cooldowns recorded yet. Open a profession window or log in on an alt with a tracked cooldown (such as Dedicated Study) to track it.")
 	f.emptyCooldowns:Hide()
 
 	f.emptyCurrencies = NS:CreateText(card, 12, Theme.TEXT_MUTED, "CENTER")
@@ -752,8 +752,8 @@ function Page:Refresh(subTabArg)
 
 		local cdCols = {
 			{ label = "Character",          w = 155, align = "LEFT" },
-			{ label = "Profession",         w = 115, align = "LEFT" },
-			{ label = "Recipe / Cooldown",  w = 210, align = "LEFT" },
+			{ label = "Source",             w = 115, align = "LEFT" },
+			{ label = "Skill / Cooldown",   w = 210, align = "LEFT" },
 			{ label = "Status / Time Left", w = 125, align = "RIGHT" },
 		}
 		local hx = 14
@@ -789,6 +789,7 @@ function Page:Refresh(subTabArg)
 						name = cd.name or "Cooldown",
 						remaining = rem,
 						isReady = rem <= 0,
+						targetSubTab = (cd.category == "legacy") and "legacy" or "containers",
 					})
 				end
 			end
@@ -862,7 +863,7 @@ function Page:Refresh(subTabArg)
 				self.bg:SetVertexColor(Theme.BG_ROW_ALT[1], Theme.BG_ROW_ALT[2], Theme.BG_ROW_ALT[3], baseAlpha)
 			end)
 			row:SetScript("OnClick", function()
-				NS:InspectCharacter(item.char.guid, "containers")
+				NS:InspectCharacter(item.char.guid, item.targetSubTab or "containers")
 			end)
 
 			row:Show()
@@ -1090,7 +1091,7 @@ function Page:Refresh(subTabArg)
 			end
 			if char.cooldowns and next(char.cooldowns) then
 				GameTooltip:AddLine(" ")
-				GameTooltip:AddLine("Profession Cooldowns:", 0.0, 0.85, 0.61)
+				GameTooltip:AddLine("Cooldowns:", 0.0, 0.85, 0.61)
 				local now = time()
 				for _, cd in pairs(char.cooldowns) do
 					local rem = (cd.expiresAt or 0) - now

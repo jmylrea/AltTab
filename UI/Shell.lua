@@ -11,6 +11,7 @@ local NAV_ITEMS = {
 	{ id = "equipment",   label = "Equipment",   desc = "Side-by-side equipped gear and item levels across all alts" },
 	{ id = "reputations", label = "Reputations", desc = "Faction standings across all characters" },
 	{ id = "milestones",  label = "Milestones",  desc = "Account-wide progression, riding, inventory & dungeon key matrix" },
+	{ id = "attune",      label = "Attune",      desc = "Account-wide Attune progress across raids, dungeons, keys & quests", isVisible = function() return NS:IsAttuneAvailable() end },
 	{ id = "lockouts",    label = "Lockouts",    desc = "Active raid and dungeon lockouts for each character" },
 	{ id = "search",      label = "Search",      desc = "Instant item search across bags, bank, equipped, mail & auctions" },
 	{ id = "settings",    label = "Settings",    desc = "Customize appearance, minimap icon & addon behavior" },
@@ -85,6 +86,9 @@ end
 
 function NS:SelectPage(pageID, arg)
 	if not mainFrame then NS:CreateShell() end
+	if pageID == "attune" and not NS:IsAttuneAvailable() then
+		pageID = "overview"
+	end
 	activePageID = pageID
 
 	for _, item in ipairs(NAV_ITEMS) do
@@ -290,6 +294,7 @@ function NS:CreateShell()
 	-- Nav buttons (Settings pinned to the bottom of the sidebar)
 	local navY = isBlizz and -10 or -68
 	for _, item in ipairs(NAV_ITEMS) do
+		if not item.isVisible or item.isVisible() then
 		local btn = CreateFrame("Button", nil, sidebar)
 		if item.id == "settings" then
 			local metaBtn = CreateFrame("Button", nil, sidebar)
@@ -407,6 +412,7 @@ function NS:CreateShell()
 		end)
 
 		navButtons[item.id] = btn
+		end
 	end
 
 	-- Top Header Band
@@ -799,7 +805,7 @@ function NS:RefreshMinimapBadge()
 			break
 		elseif (tag == "MAIL" or tag == "REPAIR") and (badgeLevel == 0 or badgeLevel > 2) then
 			badgeLevel = 2
-		elseif tag == "CRAFT" and badgeLevel == 0 then
+		elseif (tag == "CRAFT" or al.isCooldown) and badgeLevel == 0 then
 			badgeLevel = 3
 		end
 	end
@@ -1141,7 +1147,7 @@ function NS:PopulateLauncherTooltip(tooltip, isMinimap)
 		end)
 		tooltip:AddLine(" ")
 		local cdBadge = (readyCDCount > 0) and string.format("|cff00d99b%d Ready|r", readyCDCount) or string.format("|cff8892a4%d Tracked|r", #cdList)
-		tooltip:AddDoubleLine(string.format("|cff%sProfession Cooldowns|r", accentHex), cdBadge, 1, 1, 1, 1, 1, 1)
+		tooltip:AddDoubleLine(string.format("|cff%sCooldowns|r", accentHex), cdBadge, 1, 1, 1, 1, 1, 1)
 		local maxCD = math.min(#cdList, 4)
 		for i = 1, maxCD do
 			local item = cdList[i]

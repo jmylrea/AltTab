@@ -6,6 +6,7 @@ local BANK_TAB_LAST  = (Enum and Enum.BagIndex and Enum.BagIndex.CharacterBankTa
 local EQUIP_SLOTS = 19
 
 local bankOpen = false
+local isSecret = issecretvalue or function() return false end
 
 local function EnsureChar()
 	if not AltTabDB or not AltTabDB.characters then return nil end
@@ -1470,9 +1471,143 @@ function NS:ScanItemCooldowns()
 	return changed
 end
 
+local LEGACY_COOLDOWN_TALENTS = {
+	{
+		name = "Dedicated Study",
+		matchName = "dedicated study",
+		source = "Legacy Talent",
+	},
+}
+
+local function GetSpellCooldownRemaining(spellIdentifier, uptime)
+	if not spellIdentifier then return nil end
+
+	local startTime, duration, isEnabled
+	if C_Spell and type(C_Spell.GetSpellCooldown) == "function" then
+		local ok, info = pcall(C_Spell.GetSpellCooldown, spellIdentifier)
+		if ok and type(info) == "table" then
+			startTime = info.startTime
+			duration = info.duration
+			isEnabled = info.isEnabled
+		end
+	elseif type(GetSpellCooldown) == "function" then
+		local ok, s, d, en = pcall(GetSpellCooldown, spellIdentifier)
+		if ok then
+			startTime = s
+			duration = d
+			isEnabled = (en == 1 or en == true)
+		end
+	end
+
+	if isSecret(startTime) or isSecret(duration) or isSecret(isEnabled) then
+		return nil
+	end
+	if type(startTime) ~= "number" or type(duration) ~= "number" then
+		return nil
+	end
+
+	if isEnabled ~= false and startTime > 0 and duration > 10 then
+		-- Handle WoW's 32-bit millisecond GetTime() wraparound when a multi-day cooldown spans a PC reboot
+		if startTime > uptime then
+			startTime = startTime - 4294967.296
+		end
+		local rem = (startTime + duration) - uptime
+		if rem > 0 then
+			return rem
+		end
+	end
+
+	return 0
+end
+
+local function FindInvestedLegacyNode(char, matchLower)
+	local nodes = NS:GetCharacterLegacyNodes(char, true)
+	if not nodes then return nil end
+	for _, node in ipairs(nodes) do
+		if node.name and node.name:lower() == matchLower and (node.rank or 0) > 0 then
+			return node
+		end
+	end
+	return nil
+end
+
+function NS:ScanLegacyCooldowns()
+	local char = EnsureChar()
+	if not char then return false end
+	if InCombatLockdown and InCombatLockdown() then return false end
+
+	char.cooldowns = char.cooldowns or {}
+	local now = time()
+	local uptime = GetTime()
+	local changed = false
+	local hasLegacyData = (char.legacyTalents ~= nil)
+
+	for _, def in ipairs(LEGACY_COOLDOWN_TALENTS) do
+		local node = hasLegacyData and FindInvestedLegacyNode(char, def.matchName) or nil
+		local prev = char.cooldowns[def.name]
+
+		if node then
+			local spellID = node.spellID
+			local overrideID = nil
+			if spellID and C_Spell and type(C_Spell.GetOverrideSpell) == "function" then
+				local ok, ov = pcall(C_Spell.GetOverrideSpell, spellID)
+				if ok and ov and not isSecret(ov) and ov ~= spellID then
+					overrideID = ov
+				end
+			end
+
+			local remByName = GetSpellCooldownRemaining(def.name, uptime)
+			local remByID = spellID and GetSpellCooldownRemaining(spellID, uptime) or nil
+			local remByOverride = overrideID and GetSpellCooldownRemaining(overrideID, uptime) or nil
+
+			local remaining = remByName
+			if remByID ~= nil and (remaining == nil or remByID > remaining) then
+				remaining = remByID
+			end
+			if remByOverride ~= nil and (remaining == nil or remByOverride > remaining) then
+				remaining = remByOverride
+			end
+
+			if remaining ~= nil then
+				if remaining > 0 then
+					local newExp = now + math.floor(remaining)
+					if not prev or prev.category ~= "legacy" or math.abs((prev.expiresAt or 0) - newExp) > 5 then
+						changed = true
+					end
+					char.cooldowns[def.name] = {
+						name = def.name,
+						profession = def.source,
+						category = "legacy",
+						spellID = overrideID or spellID,
+						expiresAt = newExp,
+					}
+				else
+					local readyExp = (prev and prev.expiresAt and prev.expiresAt <= now) and prev.expiresAt or now
+					if not prev or prev.category ~= "legacy" or (prev.expiresAt or 0) > now then
+						changed = true
+					end
+					char.cooldowns[def.name] = {
+						name = def.name,
+						profession = def.source,
+						category = "legacy",
+						spellID = overrideID or spellID,
+						expiresAt = readyExp,
+					}
+				end
+			end
+		elseif hasLegacyData and prev and prev.category == "legacy" then
+			char.cooldowns[def.name] = nil
+			changed = true
+		end
+	end
+
+	return changed
+end
+
 local MILESTONE_QUEST_IDS = {
 	4182, 6403, 6502,       -- Onyxia (Alliance): Dragonkin Menace -> Great Masquerade -> Drakefire Amulet
 	4903, 4941, 6566, 6602, -- Onyxia (Horde): Warlord's Command -> Eitrigg -> Wind Carries -> Blood of Black Dragon Champion
+	94981, 94974,           -- Krol'dok Stronghold: Key Ingredients (Alliance / Horde -> Krol'dok Compound Key)
 	7046,                   -- Maraudon: The Scepter of Celebras
 	4743,                   -- UBRS: Seal of Ascension
 	5505, 5511,             -- Scholomance: The Key to Scholomance (Alliance / Horde)
@@ -1544,7 +1679,6 @@ function NS:ScanMilestones()
 end
 
 -- World Buff Tracking (Classic + Chronoboon + Forever world buffs, pause-aware offline timers, 12.x secret-value safe)
-local isSecret = issecretvalue or function() return false end
 
 local WORLD_BUFF_DEFS = {
 	{ key = "dragonslayer",  order = 1,  name = "Rallying Cry of the Dragonslayer", icon = "Interface\\Icons\\INV_Misc_Head_Dragon_01",       spells = { 22888, 355366 }, boonMatch = "dragonslayer" },
@@ -1814,6 +1948,7 @@ function NS:ScanAll()
 	NS:ScanTalents()
 	NS:ScanLegacyTalents()
 	NS:ScanItemCooldowns()
+	NS:ScanLegacyCooldowns()
 	NS:ScanMilestones()
 	NS:ScanWorldBuffs()
 	NS:Fire("DATA_UPDATED")
@@ -1868,6 +2003,7 @@ NS:RegisterEvent("PLAYER_ENTERING_WORLD", function()
 		NS:ScanBags()
 		NS:ScanTalents()
 		NS:ScanLegacyTalents()
+		NS:ScanLegacyCooldowns()
 		NS:Fire("DATA_UPDATED")
 	end)
 end)
@@ -1896,7 +2032,21 @@ NS:RegisterEvent("UNIT_AURA", function(_, unit)
 	ScheduleWorldBuffScan()
 end)
 
-NS:RegisterEvent("PLAYER_REGEN_ENABLED", ScheduleWorldBuffScan)
+local function ScheduleLegacyCooldownScan()
+	if InCombatLockdown and InCombatLockdown() then return end
+	ScheduleScan("legacyCD", 0.5, function()
+		if NS:ScanLegacyCooldowns() then
+			NS:Fire("DATA_UPDATED")
+		end
+	end)
+end
+
+NS:RegisterEvent("SPELL_UPDATE_COOLDOWN", ScheduleLegacyCooldownScan)
+
+NS:RegisterEvent("PLAYER_REGEN_ENABLED", function()
+	ScheduleWorldBuffScan()
+	ScheduleLegacyCooldownScan()
+end)
 NS:RegisterEvent("PLAYER_ALIVE", ScheduleWorldBuffScan)
 NS:RegisterEvent("PLAYER_UNGHOST", ScheduleWorldBuffScan)
 
@@ -1928,6 +2078,7 @@ NS:RegisterEvent("PLAYER_LEVEL_UP", function()
 		NS:ScanCharacterInfo()
 		NS:ScanTalents()
 		NS:ScanLegacyTalents()
+		NS:ScanLegacyCooldowns()
 		NS:Fire("DATA_UPDATED")
 	end)
 end)
@@ -2156,6 +2307,7 @@ end)
 NS:RegisterEvent("SPELLS_CHANGED", function()
 	ScheduleScan("milestonesSpells", 0.6, function()
 		NS:ScanMilestones()
+		NS:ScanLegacyCooldowns()
 		NS:Fire("DATA_UPDATED")
 	end)
 end)
@@ -2201,6 +2353,7 @@ local function ScheduleTalentScan()
 	ScheduleScan("talents", 0.3, function()
 		NS:ScanTalents()
 		NS:ScanLegacyTalents()
+		NS:ScanLegacyCooldowns()
 		NS:Fire("DATA_UPDATED")
 	end)
 end

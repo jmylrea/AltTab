@@ -280,6 +280,7 @@ local function EvaluateMilestones(char)
 		end
 	end
 
+	local broochLoc = FindItemWhereOnChar(char, nil, "brooch of the wardens")
 	local raidRows = {
 		{
 			icon = "Interface\\Icons\\INV_Jewelry_Talisman_11",
@@ -290,6 +291,13 @@ local function EvaluateMilestones(char)
 				or onyProgress
 				or (scanned and "|cff8892a4Not Attuned|r" or "|cff666d7aLog in to scan|r"),
 		},
+		{
+			icon = "Interface\\Icons\\INV_Jewelry_Necklace_11",
+			name = "Brooch of the Wardens",
+			sub  = "Barrow Deeps (Vord'anaar Prison)",
+			done = broochLoc ~= nil,
+			status = broochLoc and ("|cff00d99bCollected (" .. broochLoc .. ")|r") or "|cff666d7aMissing|r",
+		},
 	}
 
 	-- 4. Dungeon Keys & Access Items (ordered by dungeon level)
@@ -297,6 +305,7 @@ local function EvaluateMilestones(char)
 		{ id = 6893,  q = {},             icon = "Interface\\Icons\\INV_Misc_Key_06",     name = "Workshop Key",         sub = "Gnomeregan (Back Entrance)" },
 		{ id = nil,   q = {}, nameMatch = "dalaran sewer key", icon = "Interface\\Icons\\INV_Misc_Key_04", name = "Dalaran Sewer Key", sub = "City of Dalaran (Sewer Grate Entrance)" },
 		{ id = 7146,  q = {},             icon = "Interface\\Icons\\INV_Misc_Key_01",     name = "The Scarlet Key",      sub = "Scarlet Monastery (Armory & Cathedral) & Stratholme Live" },
+		{ id = nil,   q = { 94981, 94974 }, nameMatch = "krol'dok compound key", icon = "Interface\\Icons\\INV_Misc_Key_07", name = "Krol'dok Compound Key", sub = "Krol'dok Stronghold (Shortcut Gates)" },
 		{ id = 9240,  q = {}, partialID = 9241, icon = "Interface\\Icons\\INV_Hammer_19", name = "Mallet of Zul'Farrak", sub = "Zul'Farrak (Summons Gahz'rilla)" },
 		{ id = 17191, q = { 7046 },       icon = "Interface\\Icons\\INV_Staff_16",        name = "Scepter of Celebras",  sub = "Maraudon (Inner Falls Portal)" },
 		{ id = 11000, q = { 3802 },       icon = "Interface\\Icons\\INV_Misc_Key_08",     name = "Shadowforge Key",      sub = "Blackrock Depths (Gates & Shadowforge Lock)" },
@@ -339,8 +348,8 @@ local function EvaluateMilestones(char)
 	return {
 		{ title = "Riding & Mounts",                rows = ridingRows },
 		{ title = "Inventory & Profession Unlocks", rows = unlockRows },
-		{ title = "Raid Attunements",               rows = raidRows },
 		{ title = "Dungeon Keys & Access",          rows = keyRows },
+		{ title = "Raid Attunements",               rows = raidRows },
 	}
 end
 

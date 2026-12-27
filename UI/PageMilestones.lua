@@ -270,33 +270,6 @@ local MILESTONE_DEFS = {
 
 	{ category = "ATTUNEMENTS & DUNGEON KEYS" },
 	{
-		id = "onyxia",
-		name = "Onyxia's Lair",
-		icon = "Interface\\Icons\\INV_Jewelry_Talisman_11",
-		eval = function(char)
-			local mQuests = (char.milestones and char.milestones.quests) or {}
-			local scanned = char.milestones and char.milestones.scannedAt ~= nil
-			local loc = FindItemWhere(char, 16309)
-			if loc or mQuests[6502] or mQuests[6602] then
-				local where = loc and (" (" .. loc .. ")") or ""
-				return 4, TIER_HEX[4] .. "DONE|r", "Attuned — Drakefire Amulet" .. where
-			end
-			if char.faction == "Horde" then
-				local step = (mQuests[6566] and 3) or (mQuests[4941] and 2) or (mQuests[4903] and 1) or 0
-				if step > 0 then
-					return step, string.format("%s%d/4|r", TIER_HEX[step], step), string.format("Rexxar chain in progress (Step %d of 4)", step)
-				end
-			else
-				local step = (mQuests[6403] and 2) or (mQuests[4182] and 1) or 0
-				if step > 0 then
-					local tier = (step >= 2) and 3 or 1
-					return tier, string.format("%s%d/3|r", TIER_HEX[tier], step), string.format("Marshal Windsor chain in progress (Step %d of 3)", step)
-				end
-			end
-			return 0, scanned and "|cff555d6b--|r" or "|cff555d6b?|r", scanned and "Not yet attuned" or "Log into this character once to scan quest progress"
-		end,
-	},
-	{
 		id = "workshopKey",
 		name = "Workshop Key",
 		icon = "Interface\\Icons\\INV_Misc_Key_06",
@@ -313,6 +286,12 @@ local MILESTONE_DEFS = {
 		name = "The Scarlet Key",
 		icon = "Interface\\Icons\\INV_Misc_Key_01",
 		eval = function(char) return EvalKeyCell(char, 7146, nil, "Scarlet Monastery & Stratholme Live") end,
+	},
+	{
+		id = "kroldokKey",
+		name = "Krol'dok Compound Key",
+		icon = "Interface\\Icons\\INV_Misc_Key_07",
+		eval = function(char) return EvalKeyCell(char, nil, { 94981, 94974 }, "Krol'dok Stronghold Shortcut Gates", "krol'dok compound key") end,
 	},
 	{
 		id = "zfMallet",
@@ -361,6 +340,39 @@ local MILESTONE_DEFS = {
 		name = "Seal of Ascension",
 		icon = "Interface\\Icons\\INV_Jewelry_Ring_01",
 		eval = function(char) return EvalKeyCell(char, 12344, { 4743 }, "Upper Blackrock Spire") end,
+	},
+	{
+		id = "onyxia",
+		name = "Onyxia's Lair",
+		icon = "Interface\\Icons\\INV_Jewelry_Talisman_11",
+		eval = function(char)
+			local mQuests = (char.milestones and char.milestones.quests) or {}
+			local scanned = char.milestones and char.milestones.scannedAt ~= nil
+			local loc = FindItemWhere(char, 16309)
+			if loc or mQuests[6502] or mQuests[6602] then
+				local where = loc and (" (" .. loc .. ")") or ""
+				return 4, TIER_HEX[4] .. "DONE|r", "Attuned — Drakefire Amulet" .. where
+			end
+			if char.faction == "Horde" then
+				local step = (mQuests[6566] and 3) or (mQuests[4941] and 2) or (mQuests[4903] and 1) or 0
+				if step > 0 then
+					return step, string.format("%s%d/4|r", TIER_HEX[step], step), string.format("Rexxar chain in progress (Step %d of 4)", step)
+				end
+			else
+				local step = (mQuests[6403] and 2) or (mQuests[4182] and 1) or 0
+				if step > 0 then
+					local tier = (step >= 2) and 3 or 1
+					return tier, string.format("%s%d/3|r", TIER_HEX[tier], step), string.format("Marshal Windsor chain in progress (Step %d of 3)", step)
+				end
+			end
+			return 0, scanned and "|cff555d6b--|r" or "|cff555d6b?|r", scanned and "Not yet attuned" or "Log into this character once to scan quest progress"
+		end,
+	},
+	{
+		id = "barrowDeeps",
+		name = "Brooch of the Wardens",
+		icon = "Interface\\Icons\\INV_Jewelry_Necklace_11",
+		eval = function(char) return EvalKeyCell(char, nil, nil, "Barrow Deeps (Vord'anaar Prison)", "brooch of the wardens") end,
 	},
 }
 
