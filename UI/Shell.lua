@@ -12,6 +12,7 @@ local NAV_ITEMS = {
 	{ id = "reputations", label = "Reputations", desc = "Faction standings across all characters" },
 	{ id = "milestones",  label = "Milestones",  desc = "Account-wide progression, riding, inventory & dungeon key matrix" },
 	{ id = "attune",      label = "Attune",      desc = "Account-wide Attune progress across raids, dungeons, keys & quests", isVisible = function() return NS:IsAttuneAvailable() end },
+	{ id = "fishtab",     label = "FishTab",     desc = "Account-wide fishing ledger, alt stats & best fishing spots", isVisible = function() return NS:IsFishTabAvailable() end },
 	{ id = "lockouts",    label = "Lockouts",    desc = "Active raid and dungeon lockouts for each character" },
 	{ id = "search",      label = "Search",      desc = "Instant item search across bags, bank, equipped, mail & auctions" },
 	{ id = "settings",    label = "Settings",    desc = "Customize appearance, minimap icon & addon behavior" },
@@ -19,6 +20,8 @@ local NAV_ITEMS = {
 
 local mainFrame
 local minimapButton
+local ldbIconLib = nil
+local usingLibDBIcon = false
 local navButtons = {}
 local activePageID = "overview"
 
@@ -87,6 +90,8 @@ end
 function NS:SelectPage(pageID, arg)
 	if not mainFrame then NS:CreateShell() end
 	if pageID == "attune" and not NS:IsAttuneAvailable() then
+		pageID = "overview"
+	elseif pageID == "fishtab" and not NS:IsFishTabAvailable() then
 		pageID = "overview"
 	end
 	activePageID = pageID
@@ -292,6 +297,14 @@ function NS:CreateShell()
 	end
 
 	-- Nav buttons (Settings pinned to the bottom of the sidebar)
+	local topNavCount = 0
+	for _, item in ipairs(NAV_ITEMS) do
+		if item.id ~= "settings" and (not item.isVisible or item.isVisible()) then
+			topNavCount = topNavCount + 1
+		end
+	end
+	local navStep = (topNavCount > 8) and 34 or 38
+	local navBtnH = (topNavCount > 8) and 30 or 34
 	local navY = isBlizz and -10 or -68
 	for _, item in ipairs(NAV_ITEMS) do
 		if not item.isVisible or item.isVisible() then
@@ -378,9 +391,9 @@ function NS:CreateShell()
 		else
 			btn:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 10, navY)
 			btn:SetPoint("TOPRIGHT", sidebar, "TOPRIGHT", -10, navY)
-			navY = navY - 38
+			navY = navY - navStep
 		end
-		btn:SetHeight(34)
+		btn:SetHeight(item.id == "settings" and 34 or navBtnH)
 
 		btn.bg = NS:ApplySolidBG(btn, { 0, 0, 0, 0 })
 		btn.indicator = btn:CreateTexture(nil, "ARTWORK")
@@ -779,8 +792,22 @@ function NS:ResetWindowLayout()
 end
 
 function NS:UpdateMinimapVisibility()
-	if not minimapButton then return end
 	local show = not (AltTabDB and AltTabDB.settings and AltTabDB.settings.showMinimap == false)
+	if usingLibDBIcon and ldbIconLib then
+		if AltTabDB and AltTabDB.settings and AltTabDB.settings.minimap then
+			AltTabDB.settings.minimap.hide = not show
+		end
+		if show then
+			pcall(ldbIconLib.Show, ldbIconLib, "AltTab")
+		else
+			pcall(ldbIconLib.Hide, ldbIconLib, "AltTab")
+		end
+		if show and NS.RefreshMinimapBadge then
+			NS:RefreshMinimapBadge()
+		end
+		return
+	end
+	if not minimapButton then return end
 	minimapButton:SetShown(show)
 	if show and NS.RefreshMinimapBadge then
 		NS:RefreshMinimapBadge()
@@ -825,50 +852,9 @@ function NS:RefreshMinimapBadge()
 	minimapButton.badge:Show()
 end
 
--- Minimap Launcher Button
-local function CreateMinimapButton()
-	local isBlizz = NS:IsBlizzardTheme()
-	local btn = CreateFrame("Button", "AltTabMinimapButton", Minimap)
-	btn:SetSize(isBlizz and 32 or 30, isBlizz and 32 or 30)
-	btn:SetFrameStrata("MEDIUM")
-	btn:SetFrameLevel(8)
-	btn:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp")
-	btn:RegisterForDrag("RightButton")
-
-	if isBlizz then
-		local bg = btn:CreateTexture(nil, "BACKGROUND")
-		bg:SetSize(22, 22)
-		bg:SetPoint("CENTER")
-		bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
-
-		local icon = btn:CreateTexture(nil, "ARTWORK")
-		icon:SetSize(20, 20)
-		icon:SetPoint("CENTER")
-		icon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
-		if SetPortraitToTexture then
-			SetPortraitToTexture(icon, "Interface\\Icons\\INV_Misc_Book_09")
-		else
-			icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-		end
-
-		local border = btn:CreateTexture(nil, "OVERLAY")
-		border:SetSize(54, 54)
-		border:SetPoint("TOPLEFT")
-		border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
-
-		btn:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
-	else
-		NS:ApplySolidBG(btn, Theme.BG_MAIN)
-		NS:ApplyBorder(btn, Theme.ACCENT, 1)
-
-		local icon = btn:CreateTexture(nil, "ARTWORK")
-		icon:SetPoint("TOPLEFT", 2, -2)
-		icon:SetPoint("BOTTOMRIGHT", -2, 2)
-		icon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
-		icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-	end
-
-	-- Urgent Mail / Cooldown / Repair Alert Badge Dot
+-- Minimap Launcher Button (shared alert badge helper)
+local function AttachMinimapBadge(btn, isBlizz)
+	if not btn or btn.badge then return end
 	local badge = CreateFrame("Frame", nil, btn)
 	badge:SetSize(11, 11)
 	badge:SetFrameLevel(btn:GetFrameLevel() + 5)
@@ -906,6 +892,59 @@ local function CreateMinimapButton()
 	badge.dot = badgeDot
 	badge:Hide()
 	btn.badge = badge
+end
+
+local function CreateCustomMinimapButton(dataObj)
+	local isBlizz = NS:IsBlizzardTheme()
+	local btn = CreateFrame("Button", "AltTabMinimapButton", Minimap)
+	btn:SetSize(isBlizz and 32 or 30, isBlizz and 32 or 30)
+	btn:SetFrameStrata("MEDIUM")
+	btn:SetFrameLevel(8)
+	btn:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp")
+	btn:RegisterForDrag("RightButton")
+
+	if isBlizz then
+		local bg = btn:CreateTexture(nil, "BACKGROUND")
+		bg:SetSize(22, 22)
+		bg:SetPoint("CENTER")
+		bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+
+		local icon = btn:CreateTexture(nil, "ARTWORK")
+		icon:SetSize(20, 20)
+		icon:SetPoint("CENTER")
+		icon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
+		if SetPortraitToTexture then
+			SetPortraitToTexture(icon, "Interface\\Icons\\INV_Misc_Book_09")
+		else
+			icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		end
+		btn.icon = icon
+
+		local border = btn:CreateTexture(nil, "OVERLAY")
+		border:SetSize(54, 54)
+		border:SetPoint("TOPLEFT")
+		border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+
+		btn:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+	else
+		NS:ApplySolidBG(btn, Theme.BG_MAIN)
+		NS:ApplyBorder(btn, Theme.ACCENT, 1)
+
+		local icon = btn:CreateTexture(nil, "ARTWORK")
+		icon:SetPoint("TOPLEFT", 2, -2)
+		icon:SetPoint("BOTTOMRIGHT", -2, 2)
+		icon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
+		icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		btn.icon = icon
+	end
+
+	btn.dataObject = dataObj or {
+		type = "launcher",
+		label = "AltTab",
+		icon = "Interface\\Icons\\INV_Misc_Book_09",
+	}
+
+	AttachMinimapBadge(btn, isBlizz)
 
 	local function UpdatePos()
 		local angle = math.rad((AltTabDB and AltTabDB.settings and AltTabDB.settings.minimapAngle) or 215)
@@ -1226,10 +1265,80 @@ local function TryRegisterLDB()
 	NS:RefreshBrokerText()
 end
 
-NS:On("DB_READY", function()
-	CreateMinimapButton()
-	NS:RefreshMinimapBadge()
+local function InitMinimapLauncher()
+	if minimapButton then return end
 	TryRegisterLDB()
+
+	local dataObj = brokerObj or {
+		type = "launcher",
+		label = "AltTab",
+		icon = "Interface\\Icons\\INV_Misc_Book_09",
+		OnClick = function(frame, mouseBtn)
+			NS:HandleLauncherClick(mouseBtn, frame)
+		end,
+		OnTooltipShow = function(tooltip)
+			NS:PopulateLauncherTooltip(tooltip, true)
+		end,
+	}
+
+	-- Prefer LibDBIcon-1.0 when available so minimap button collectors (AllInOne, MBB, SexyMap, etc.) discover AltTab automatically
+	if type(LibStub) == "table" and type(LibStub.GetLibrary) == "function" then
+		local LDBIcon = LibStub:GetLibrary("LibDBIcon-1.0", true)
+		if LDBIcon and type(LDBIcon.Register) == "function" then
+			AltTabDB = AltTabDB or {}
+			AltTabDB.settings = AltTabDB.settings or {}
+			if type(AltTabDB.settings.minimap) ~= "table" then
+				AltTabDB.settings.minimap = {
+					hide = (AltTabDB.settings.showMinimap == false),
+					minimapPos = AltTabDB.settings.minimapAngle or 215,
+				}
+			else
+				AltTabDB.settings.minimap.hide = (AltTabDB.settings.showMinimap == false)
+			end
+
+			local alreadyReg = type(LDBIcon.IsRegistered) == "function" and LDBIcon:IsRegistered("AltTab")
+			local ok = alreadyReg or pcall(LDBIcon.Register, LDBIcon, "AltTab", dataObj, AltTabDB.settings.minimap)
+			if ok then
+				local ldbBtn = type(LDBIcon.GetMinimapButton) == "function" and LDBIcon:GetMinimapButton("AltTab") or _G["LibDBIcon10_AltTab"]
+				if ldbBtn then
+					ldbBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp")
+					AttachMinimapBadge(ldbBtn, true)
+					ldbIconLib = LDBIcon
+					usingLibDBIcon = true
+					minimapButton = ldbBtn
+					NS:UpdateMinimapVisibility()
+					NS:RefreshMinimapBadge()
+					return
+				end
+			end
+		end
+	end
+
+	CreateCustomMinimapButton(dataObj)
+	NS:RefreshMinimapBadge()
+end
+
+-- Blizzard Addon Compartment callbacks (declared in AltTab.toc)
+function AltTab_OnAddonCompartmentClick(_, buttonName)
+	NS:HandleLauncherClick(buttonName or "LeftButton", Minimap)
+end
+
+function AltTab_OnAddonCompartmentEnter(_, menuButtonFrame)
+	GameTooltip:SetOwner(menuButtonFrame or Minimap, "ANCHOR_LEFT")
+	NS:PopulateLauncherTooltip(GameTooltip, false)
+	GameTooltip:Show()
+end
+
+function AltTab_OnAddonCompartmentLeave()
+	GameTooltip:Hide()
+end
+
+-- Wait until PLAYER_LOGIN so LibDataBroker-1.1 / LibDBIcon-1.0 embedded by addons loading after AltTab are already registered
+NS:RegisterEvent("PLAYER_LOGIN", InitMinimapLauncher)
+NS:On("DB_READY", function()
+	if IsLoggedIn and IsLoggedIn() then
+		InitMinimapLauncher()
+	end
 end)
 
 NS:On("DATA_UPDATED", function()

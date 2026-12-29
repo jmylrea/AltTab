@@ -31,6 +31,7 @@ $includeFiles = @(
     "UI/PageReputations.lua",
     "UI/PageMilestones.lua",
     "UI/PageAttune.lua",
+    "UI/PageFishTab.lua",
     "UI/PageSearch.lua",
     "UI/PageLockouts.lua",
     "UI/PageSettings.lua"

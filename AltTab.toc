@@ -3,8 +3,11 @@
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
 ## Notes: Account-wide alt manager for World of Warcraft Forever
 ## Author: jmylrea
-## Version: 1.3.0
-## OptionalDeps: EllesmereUI, LibDataBroker-1.1, Attune
+## Version: 1.4.0
+## OptionalDeps: EllesmereUI, LibDataBroker-1.1, LibDBIcon-1.0, Attune, FishTab
+## AddonCompartmentFunc: AltTab_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: AltTab_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: AltTab_OnAddonCompartmentLeave
 ## SavedVariables: AltTabDB
 ## X-Curse-Project-ID: 1832291
 
@@ -19,6 +22,7 @@ UI\PageEquipment.lua
 UI\PageReputations.lua
 UI\PageMilestones.lua
 UI\PageAttune.lua
+UI\PageFishTab.lua
 UI\PageSearch.lua
 UI\PageLockouts.lua
 UI\PageSettings.lua

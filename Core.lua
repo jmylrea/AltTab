@@ -1,7 +1,7 @@
 local addonName, NS = ...
 _G[addonName] = NS
 
-NS.Version = "1.3.0"
+NS.Version = "1.4.0"
 NS.Name = addonName
 NS.Pages = {}
 NS.Callbacks = {}
@@ -78,6 +78,16 @@ function NS:IsAttuneAvailable()
 		loaded = IsAddOnLoaded("Attune") and true or false
 	end
 	return loaded and type(Attune_DB) == "table" and type(Attune_Data) == "table" and type(Attune_Data.attunes) == "table"
+end
+
+function NS:IsFishTabAvailable()
+	local loaded = false
+	if C_AddOns and type(C_AddOns.IsAddOnLoaded) == "function" then
+		loaded = C_AddOns.IsAddOnLoaded("FishTab") and true or false
+	elseif type(IsAddOnLoaded) == "function" then
+		loaded = IsAddOnLoaded("FishTab") and true or false
+	end
+	return loaded and type(FishTabDB) == "table" and type(FishTabDB.characters) == "table"
 end
 
 local function GetServerIDFromGUID(guid)
