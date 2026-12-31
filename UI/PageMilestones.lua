@@ -306,6 +306,18 @@ local MILESTONE_DEFS = {
 		eval = function(char) return EvalKeyCell(char, 17191, { 7046 }, "Maraudon Inner Portal") end,
 	},
 	{
+		id = "searingGorgeKey",
+		name = "Key to Searing Gorge",
+		faction = "Alliance",
+		icon = "Interface\\Icons\\INV_Misc_Key_14",
+		eval = function(char)
+			if char.faction and char.faction ~= "Alliance" then
+				return -1, "|cff3d4450--|r", "Alliance only — Loch Modan to Searing Gorge Pass"
+			end
+			return EvalKeyCell(char, 5396, { 3201 }, "Loch Modan to Searing Gorge Pass Gate", "key to searing gorge")
+		end,
+	},
+	{
 		id = "shadowforgeKey",
 		name = "Shadowforge Key",
 		icon = "Interface\\Icons\\INV_Misc_Key_08",

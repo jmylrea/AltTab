@@ -362,8 +362,8 @@ function Page:Create(parent)
 
 	f.mailPickerRow = CreateSettingRow(
 		uiCard, -208,
-		"Mailbox \"Alts\" Picker",
-		"Show an Alts recipient dropdown inside WoW's Send Mail \"To:\" box with professions and free bag space",
+		"Mailbox \"Alts\" & Suggestions",
+		"Show the Alts recipient dropdown and 1-click Suggested Sends button on WoW's Send Mail tab",
 		"Enabled", 124,
 		function()
 			AltTabDB.settings.showMailPicker = not AltTabDB.settings.showMailPicker

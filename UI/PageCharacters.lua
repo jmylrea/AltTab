@@ -308,6 +308,7 @@ local function EvaluateMilestones(char)
 		{ id = nil,   q = { 94981, 94974 }, nameMatch = "krol'dok compound key", icon = "Interface\\Icons\\INV_Misc_Key_07", name = "Krol'dok Compound Key", sub = "Krol'dok Stronghold (Shortcut Gates)" },
 		{ id = 9240,  q = {}, partialID = 9241, icon = "Interface\\Icons\\INV_Hammer_19", name = "Mallet of Zul'Farrak", sub = "Zul'Farrak (Summons Gahz'rilla)" },
 		{ id = 17191, q = { 7046 },       icon = "Interface\\Icons\\INV_Staff_16",        name = "Scepter of Celebras",  sub = "Maraudon (Inner Falls Portal)" },
+		{ id = 5396,  q = { 3201 }, faction = "Alliance", nameMatch = "key to searing gorge", icon = "Interface\\Icons\\INV_Misc_Key_14", name = "Key to Searing Gorge", sub = "Loch Modan to Searing Gorge (Mountain Pass Gate)" },
 		{ id = 11000, q = { 3802 },       icon = "Interface\\Icons\\INV_Misc_Key_08",     name = "Shadowforge Key",      sub = "Blackrock Depths (Gates & Shadowforge Lock)" },
 		{ id = 11140, q = {},             icon = "Interface\\Icons\\INV_Misc_Key_03",     name = "Prison Cell Key",      sub = "Blackrock Depths (Detention Block)" },
 		{ id = 18249, q = {},             icon = "Interface\\Icons\\INV_Misc_Key_10",     name = "Crescent Key",         sub = "Dire Maul (West & North Wings)" },

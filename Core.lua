@@ -1,7 +1,7 @@
 local addonName, NS = ...
 _G[addonName] = NS
 
-NS.Version = "1.4.0"
+NS.Version = "1.5.0"
 NS.Name = addonName
 NS.Pages = {}
 NS.Callbacks = {}
@@ -490,7 +490,18 @@ function NS:CountCraftingItemOnChar(char, targetID)
 	return count
 end
 
-local function GetEffectiveReagentCounts(targetChar, itemID, poolChars)
+function NS:GetSameMailPoolChars(char)
+	local allChars = NS:GetSortedCharacters("name", true, true)
+	local poolChars = {}
+	for i = 1, #allChars do
+		if NS:AreSameMailPool(char, allChars[i]) then
+			table.insert(poolChars, allChars[i])
+		end
+	end
+	return poolChars
+end
+
+function NS:GetEffectiveReagentCounts(targetChar, itemID, poolChars)
 	local here = NS:CountCraftingItemOnChar(targetChar, itemID)
 	local others = 0
 	for i = 1, #poolChars do
@@ -516,7 +527,7 @@ local function GetEffectiveReagentCounts(targetChar, itemID, poolChars)
 	return here, others
 end
 
-local function FormatReagentSummary(reagents)
+function NS:FormatReagentSummary(reagents, maxItems)
 	if not reagents or #reagents == 0 then return "" end
 	local filtered = {}
 	for i = 1, #reagents do
@@ -527,7 +538,7 @@ local function FormatReagentSummary(reagents)
 	end
 	local useList = (#filtered > 0) and filtered or reagents
 	local parts = {}
-	local maxShow = math.min(#useList, 2)
+	local maxShow = math.min(#useList, maxItems or 2)
 	for i = 1, maxShow do
 		local r = useList[i]
 		local rName = r.name
@@ -545,7 +556,7 @@ local function FormatReagentSummary(reagents)
 	return table.concat(parts, ", ")
 end
 
-local function ComputeRecipeCraftSupply(targetChar, reagents, poolChars)
+function NS:ComputeRecipeCraftSupply(targetChar, reagents, poolChars)
 	if not reagents or #reagents == 0 then return nil, nil end
 	local filtered = {}
 	for i = 1, #reagents do
@@ -560,7 +571,7 @@ local function ComputeRecipeCraftSupply(targetChar, reagents, poolChars)
 		local r = useList[i]
 		if r.id then
 			local need = math.max(1, r.count or 1)
-			local here, others = GetEffectiveReagentCounts(targetChar, r.id, poolChars)
+			local here, others = NS:GetEffectiveReagentCounts(targetChar, r.id, poolChars)
 			local cHere = math.floor(here / need)
 			local cTotal = math.floor((here + others) / need)
 			if minHere == nil or cHere < minHere then minHere = cHere end
@@ -624,13 +635,7 @@ function NS:AddProfessionProgressionToTooltip(tooltip, char, prof, skipHeader)
 		return true
 	end
 
-	local allChars = NS:GetSortedCharacters("name", true, true)
-	local poolChars = {}
-	for i = 1, #allChars do
-		if NS:AreSameMailPool(char, allChars[i]) then
-			table.insert(poolChars, allChars[i])
-		end
-	end
+	local poolChars = NS:GetSameMailPoolChars(char)
 
 	tooltip:AddLine(" ")
 	tooltip:AddDoubleLine("Known Skill-Up Recipes", "|cff8892a4Crafts Available|r", 0.75, 0.80, 0.88, 1, 1, 1)
@@ -639,13 +644,13 @@ function NS:AddProfessionProgressionToTooltip(tooltip, char, prof, skipHeader)
 	for i = 1, maxShow do
 		local rec = list[i]
 		local dHex = NS.RECIPE_DIFF_HEX[rec.diff] or "ffd200"
-		local reagText = FormatReagentSummary(rec.reagents)
+		local reagText = NS:FormatReagentSummary(rec.reagents, 2)
 		local left = string.format("  |cff%s%s|r", dHex, rec.name or "Recipe")
 		if reagText ~= "" then
 			left = left .. string.format("  |cff8892a4(%s)|r", reagText)
 		end
 
-		local hereCrafts, altCrafts = ComputeRecipeCraftSupply(char, rec.reagents, poolChars)
+		local hereCrafts, altCrafts = NS:ComputeRecipeCraftSupply(char, rec.reagents, poolChars)
 		local right
 		if hereCrafts == nil then
 			right = "|cff666d7a--|r"
@@ -945,6 +950,7 @@ function NS:EnsureCatalog()
 	cat.currencies  = cat.currencies or {}
 	cat.itemNames   = cat.itemNames or {}
 	cat.itemQuality = cat.itemQuality or {}
+	cat.recipes     = cat.recipes or {}
 	return cat
 end
 

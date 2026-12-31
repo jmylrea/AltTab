@@ -829,6 +829,58 @@ local function SortSkillUpRecipes(a, b)
 	return (a.name or "") < (b.name or "")
 end
 
+local function ExtractBagSlotTag(outputID)
+	if not outputID then return nil end
+	local classID = C_Item and C_Item.GetItemInfoInstant and select(6, C_Item.GetItemInfoInstant(outputID))
+	if classID ~= 1 then return nil end -- Enum.ItemClass.Container == 1
+	if C_TooltipInfo and C_TooltipInfo.GetItemByID then
+		local ok, data = pcall(C_TooltipInfo.GetItemByID, outputID)
+		if ok and data and type(data.lines) == "table" then
+			for i = 2, math.min(#data.lines, 5) do
+				local txt = data.lines[i] and data.lines[i].leftText
+				if txt and not isSecret(txt) and type(txt) == "string" then
+					local slotTag = txt:match("(%d+%s+Slot%s+[^%c]+)") or txt:match("(%d+%s+Slot)")
+					if slotTag then return slotTag end
+				end
+			end
+		end
+	end
+	return nil
+end
+
+local function RecordCatalogRecipe(profKey, profName, norm, name, recipeID, icon, outputID, reagents)
+	if not profKey or profKey == "" or profKey == "profession" or not norm or norm == "" then return end
+	local cat = NS:EnsureCatalog()
+	local rKey = profKey .. ":" .. norm
+	local entry = cat.recipes[rKey]
+	if not entry then
+		entry = {
+			name = name,
+			prof = profName,
+			profKey = profKey,
+		}
+		cat.recipes[rKey] = entry
+	else
+		if name and name ~= "" then entry.name = name end
+		if profName and profName ~= "" then entry.prof = profName end
+	end
+	if recipeID then entry.id = recipeID end
+	if icon then entry.icon = icon end
+	if outputID then
+		entry.outputID = outputID
+		if not entry.tag then
+			local tag = ExtractBagSlotTag(outputID)
+			if tag then entry.tag = tag end
+		end
+		if not entry.icon and C_Item and C_Item.GetItemIconByID then
+			entry.icon = C_Item.GetItemIconByID(outputID)
+		end
+	end
+	if reagents and #reagents > 0 then
+		entry.reagents = reagents
+	end
+end
+
 function NS:ScanProfessionCooldowns()
 	local char = EnsureChar()
 	if not char then return end
@@ -863,6 +915,7 @@ function NS:ScanProfessionCooldowns()
 		local recipeIDs = C_TradeSkillUI.GetAllRecipeIDs()
 		if recipeIDs and #recipeIDs > 0 then
 			local known = char.knownRecipes[profKey] or {}
+			local catRecipes = NS:EnsureCatalog().recipes
 			local skillUps = {}
 			for _, recipeID in ipairs(recipeIDs) do
 				local info = C_TradeSkillUI.GetRecipeInfo and C_TradeSkillUI.GetRecipeInfo(recipeID)
@@ -870,17 +923,36 @@ function NS:ScanProfessionCooldowns()
 					local norm = NormalizeRecipeName(info.name)
 					if norm then known[norm] = true end
 
-					if curRank < 300 then
-						local diffTier = ClassifyRecipeDifficulty(info)
-						if diffTier then
-							table.insert(skillUps, {
-								id = recipeID,
-								name = info.name,
-								diff = diffTier,
-								numSkillUps = info.numSkillUps or 1,
-								reagents = ExtractModernRecipeReagents(recipeID),
-							})
+					local diffTier = (curRank < 300) and ClassifyRecipeDifficulty(info) or nil
+					local rKey = norm and (profKey .. ":" .. norm) or nil
+					local existingCat = rKey and catRecipes[rKey] or nil
+					local needReagents = (diffTier ~= nil) or (not existingCat) or (not existingCat.reagents)
+					local reagents = needReagents and ExtractModernRecipeReagents(recipeID) or (existingCat and existingCat.reagents)
+
+					local outputID = existingCat and existingCat.outputID or nil
+					if not outputID then
+						if C_TradeSkillUI.GetRecipeItemLink then
+							local okL, link = pcall(C_TradeSkillUI.GetRecipeItemLink, recipeID)
+							if okL and link then outputID = NS:GetItemIDFromLink(link) end
 						end
+						if not outputID and C_TradeSkillUI.GetRecipeSchematic then
+							local okS, schem = pcall(C_TradeSkillUI.GetRecipeSchematic, recipeID, false)
+							if okS and schem and schem.outputItemID then outputID = schem.outputItemID end
+						end
+					end
+
+					if norm then
+						RecordCatalogRecipe(profKey, profName, norm, info.name, recipeID, info.icon, outputID, reagents)
+					end
+
+					if diffTier then
+						table.insert(skillUps, {
+							id = recipeID,
+							name = info.name,
+							diff = diffTier,
+							numSkillUps = info.numSkillUps or 1,
+							reagents = reagents or {},
+						})
 					end
 
 					local cooldown = C_TradeSkillUI.GetRecipeCooldown(recipeID)
@@ -923,6 +995,7 @@ function NS:ScanProfessionCooldowns()
 		local num = GetNumTradeSkills() or 0
 		if num > 0 then
 			local known = char.knownRecipes[profKey] or {}
+			local catRecipes = NS:EnsureCatalog().recipes
 			local skillUps = {}
 			for i = 1, num do
 				local name, skillType = GetTradeSkillInfo(i)
@@ -930,32 +1003,44 @@ function NS:ScanProfessionCooldowns()
 					local norm = NormalizeRecipeName(name)
 					if norm then known[norm] = true end
 
-					if curRank < 300 then
-						local diffTier = ClassifyRecipeDifficulty(nil, skillType)
-						if diffTier then
-							local reagents = {}
-							if type(GetTradeSkillNumReagents) == "function" and type(GetTradeSkillReagentInfo) == "function" then
-								local numR = GetTradeSkillNumReagents(i) or 0
-								for rIdx = 1, numR do
-									local rName, _, rCount = GetTradeSkillReagentInfo(i, rIdx)
-									local rLink = (type(GetTradeSkillReagentItemLink) == "function") and GetTradeSkillReagentItemLink(i, rIdx) or nil
-									local itemID = NS:GetItemIDFromLink(rLink)
-									if (itemID or rName) and (rCount or 0) > 0 then
-										table.insert(reagents, {
-											id = itemID,
-											name = ResolveItemName(itemID, rName),
-											count = rCount,
-										})
-									end
+					local diffTier = (curRank < 300) and ClassifyRecipeDifficulty(nil, skillType) or nil
+					local rKey = norm and (profKey .. ":" .. norm) or nil
+					local existingCat = rKey and catRecipes[rKey] or nil
+					local needReagents = (diffTier ~= nil) or (not existingCat) or (not existingCat.reagents)
+					local reagents = existingCat and existingCat.reagents or nil
+					if needReagents then
+						reagents = {}
+						if type(GetTradeSkillNumReagents) == "function" and type(GetTradeSkillReagentInfo) == "function" then
+							local numR = GetTradeSkillNumReagents(i) or 0
+							for rIdx = 1, numR do
+								local rName, _, rCount = GetTradeSkillReagentInfo(i, rIdx)
+								local rLink = (type(GetTradeSkillReagentItemLink) == "function") and GetTradeSkillReagentItemLink(i, rIdx) or nil
+								local itemID = NS:GetItemIDFromLink(rLink)
+								if (itemID or rName) and (rCount or 0) > 0 then
+									table.insert(reagents, {
+										id = itemID,
+										name = ResolveItemName(itemID, rName),
+										count = rCount,
+									})
 								end
 							end
-							table.insert(skillUps, {
-								name = name,
-								diff = diffTier,
-								numSkillUps = 1,
-								reagents = reagents,
-							})
 						end
+					end
+
+					if norm then
+						local outLink = (type(GetTradeSkillItemLink) == "function") and GetTradeSkillItemLink(i) or nil
+						local outID = NS:GetItemIDFromLink(outLink)
+						local icon = (type(GetTradeSkillIcon) == "function") and GetTradeSkillIcon(i) or nil
+						RecordCatalogRecipe(profKey, profName, norm, name, nil, icon, outID, reagents)
+					end
+
+					if diffTier then
+						table.insert(skillUps, {
+							name = name,
+							diff = diffTier,
+							numSkillUps = 1,
+							reagents = reagents or {},
+						})
 					end
 
 					local cooldown = GetTradeSkillCooldown(i)
@@ -999,38 +1084,50 @@ function NS:ScanClassicCraftWindow()
 	if num <= 0 then return end
 
 	local known = char.knownRecipes[profKey] or {}
+	local catRecipes = NS:EnsureCatalog().recipes
 	local skillUps = {}
 	for i = 1, num do
 		local name, _, craftType = GetCraftInfo(i)
 		if name and craftType ~= "header" and craftType ~= "subheader" then
 			local norm = NormalizeRecipeName(name)
 			if norm then known[norm] = true end
-			if curRank < 300 then
-				local diffTier = ClassifyRecipeDifficulty(nil, craftType)
-				if diffTier then
-					local reagents = {}
-					if type(GetCraftNumReagents) == "function" and type(GetCraftReagentInfo) == "function" then
-						local numR = GetCraftNumReagents(i) or 0
-						for rIdx = 1, numR do
-							local rName, _, rCount = GetCraftReagentInfo(i, rIdx)
-							local rLink = (type(GetCraftReagentItemLink) == "function") and GetCraftReagentItemLink(i, rIdx) or nil
-							local itemID = NS:GetItemIDFromLink(rLink)
-							if (itemID or rName) and (rCount or 0) > 0 then
-								table.insert(reagents, {
-									id = itemID,
-									name = ResolveItemName(itemID, rName),
-									count = rCount,
-								})
-							end
+
+			local diffTier = (curRank < 300) and ClassifyRecipeDifficulty(nil, craftType) or nil
+			local rKey = norm and (profKey .. ":" .. norm) or nil
+			local existingCat = rKey and catRecipes[rKey] or nil
+			local needReagents = (diffTier ~= nil) or (not existingCat) or (not existingCat.reagents)
+			local reagents = existingCat and existingCat.reagents or nil
+			if needReagents then
+				reagents = {}
+				if type(GetCraftNumReagents) == "function" and type(GetCraftReagentInfo) == "function" then
+					local numR = GetCraftNumReagents(i) or 0
+					for rIdx = 1, numR do
+						local rName, _, rCount = GetCraftReagentInfo(i, rIdx)
+						local rLink = (type(GetCraftReagentItemLink) == "function") and GetCraftReagentItemLink(i, rIdx) or nil
+						local itemID = NS:GetItemIDFromLink(rLink)
+						if (itemID or rName) and (rCount or 0) > 0 then
+							table.insert(reagents, {
+								id = itemID,
+								name = ResolveItemName(itemID, rName),
+								count = rCount,
+							})
 						end
 					end
-					table.insert(skillUps, {
-						name = name,
-						diff = diffTier,
-						numSkillUps = 1,
-						reagents = reagents,
-					})
 				end
+			end
+
+			if norm then
+				local icon = (type(GetCraftIcon) == "function") and GetCraftIcon(i) or nil
+				RecordCatalogRecipe(profKey, profName, norm, name, nil, icon, nil, reagents)
+			end
+
+			if diffTier then
+				table.insert(skillUps, {
+					name = name,
+					diff = diffTier,
+					numSkillUps = 1,
+					reagents = reagents or {},
+				})
 			end
 		end
 	end
@@ -1609,6 +1706,7 @@ local MILESTONE_QUEST_IDS = {
 	4903, 4941, 6566, 6602, -- Onyxia (Horde): Warlord's Command -> Eitrigg -> Wind Carries -> Blood of Black Dragon Champion
 	94981, 94974,           -- Krol'dok Stronghold: Key Ingredients (Alliance / Horde -> Krol'dok Compound Key)
 	7046,                   -- Maraudon: The Scepter of Celebras
+	3201,                   -- Searing Gorge: At Last! (Alliance -> Key to Searing Gorge)
 	4743,                   -- UBRS: Seal of Ascension
 	5505, 5511,             -- Scholomance: The Key to Scholomance (Alliance / Horde)
 	3802,                   -- BRD: Dark Iron Legacy (Shadowforge Key)

@@ -3,7 +3,7 @@
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
 ## Notes: Account-wide alt manager for World of Warcraft Forever
 ## Author: jmylrea
-## Version: 1.4.0
+## Version: 1.5.0
 ## OptionalDeps: EllesmereUI, LibDataBroker-1.1, LibDBIcon-1.0, Attune, FishTab
 ## AddonCompartmentFunc: AltTab_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: AltTab_OnAddonCompartmentEnter

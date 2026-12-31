@@ -101,7 +101,7 @@ local function CountItemOnCharacter(char, targetID)
 	return bags, bank, keyring, equipped, mail, auctions, (bags + bank + keyring + equipped + mail + auctions)
 end
 
-local function ExtractRecipeInfo(targetID, data)
+function NS:ExtractRecipeInfo(targetID, data)
 	local _, _, _, _, _, classID = C_Item.GetItemInfoInstant(targetID)
 	local recipeClass = (Enum and Enum.ItemClass and Enum.ItemClass.Recipe) or 9
 	if classID ~= recipeClass then return nil end
@@ -154,7 +154,7 @@ local function ExtractRecipeInfo(targetID, data)
 	}
 end
 
-local function GetCharProfessionRank(char, profKey)
+function NS:GetCharProfessionRank(char, profKey)
 	if not char or not char.professions then return nil end
 	for _, prof in pairs(char.professions) do
 		if prof and prof.name then
@@ -167,7 +167,7 @@ local function GetCharProfessionRank(char, profKey)
 	return nil
 end
 
-local function CharKnowsRecipe(char, recipeInfo, currentGUID)
+function NS:CharKnowsRecipe(char, recipeInfo, currentGUID)
 	if char.guid == currentGUID and recipeInfo.tooltipAlreadyKnown then
 		return true
 	end
@@ -192,7 +192,7 @@ end
 
 local PROF_SLOT_ORDER = { "prof1", "prof2", "firstAid", "cooking" }
 
-local function CollectMaterialSkillUpUsers(chars, targetID)
+function NS:CollectMaterialSkillUpUsers(chars, targetID, orangeYellowOnly)
 	local results = {}
 	if not targetID or (NS.VENDOR_CRAFTING_REAGENTS and NS.VENDOR_CRAFTING_REAGENTS[targetID]) then
 		return results
@@ -212,7 +212,7 @@ local function CollectMaterialSkillUpUsers(chars, targetID)
 					local list = recData and recData.list
 					if list and #list > 0 then
 						-- Only match Green recipes if the character has no Orange/Yellow recipes left in this profession
-						local maxAllowedDiff = ((list[1].diff or 3) <= 2) and 2 or 3
+						local maxAllowedDiff = orangeYellowOnly and 2 or (((list[1].diff or 3) <= 2) and 2 or 3)
 						local bestRec, bestQty
 						local matchCount = 0
 
@@ -310,7 +310,7 @@ local function AddItemCountsToTooltip(tooltip, data)
 	end
 
 	-- Recipe learning status across other alts (skip current character & already-known)
-	local recipeInfo = ExtractRecipeInfo(targetID, data)
+	local recipeInfo = NS:ExtractRecipeInfo(targetID, data)
 	local canLearnNow, canLearnLater = {}, {}
 	local hasRecipeStatus = false
 
@@ -318,8 +318,8 @@ local function AddItemCountsToTooltip(tooltip, data)
 		local currentGUID = NS:GetCurrentGUID()
 		for _, char in ipairs(chars) do
 			if char.guid ~= currentGUID then
-				local rank = GetCharProfessionRank(char, recipeInfo.profKey)
-				if rank ~= nil and not CharKnowsRecipe(char, recipeInfo, currentGUID) then
+				local rank = NS:GetCharProfessionRank(char, recipeInfo.profKey)
+				if rank ~= nil and not NS:CharKnowsRecipe(char, recipeInfo, currentGUID) then
 					if rank >= recipeInfo.reqSkill then
 						table.insert(canLearnNow, { char = char, rank = rank })
 					else
@@ -334,7 +334,7 @@ local function AddItemCountsToTooltip(tooltip, data)
 	end
 
 	-- Reverse material lookup: which characters can gain profession skill-ups using this material
-	local skillUpUsers = (showSkillUps and not recipeInfo) and CollectMaterialSkillUpUsers(chars, targetID) or {}
+	local skillUpUsers = (showSkillUps and not recipeInfo) and NS:CollectMaterialSkillUpUsers(chars, targetID, false) or {}
 
 	if #lines == 0 and not hasRecipeStatus and #skillUpUsers == 0 then return end
 

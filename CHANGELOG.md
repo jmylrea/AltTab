@@ -1,7 +1,6 @@
-## v1.4.0
+## v1.5.0
 
 ### New & Improved
-- **FishTab Addon Integration:** Added a dedicated **FishTab** screen (only visible when **FishTab** is installed) with two sub-tabs:
-  - **Alt Summary:** Compares Fishing skill, equipped/bagged fishing rod & lures, total catches, Open Water / Pool split, getaway miss %, zones fished, top catch, and last fished time across all alts.
-  - **Where to Fish:** Account-wide fish ledger with `All` / `Open Water` / `Pools` filters, best recorded spots & catch rates, zone skill requirements (`min / no-miss`), and per-alt readiness tooltips.
-- **Minimap Button Collector & Addon Compartment Support:** Automatically registers AltTab's minimap icon via `LibDBIcon-1.0` when available (preserving the alert badge dot and Settings toggle), registers with Blizzard's native **Addon Compartment**, and exposes `.icon` / `.dataObject` on the fallback minimap button for full compatibility with button-bag addons like **AllInOne**.
+- **"Who Can Craft X?" — Account Recipe & Enchant Search:** Added an **`Items` | `Recipes`** toggle to the Search page with **`Craftable Now`** and **`All Professions`** filters. Search by recipe name, enchant, profession, reagent, or container slot size (e.g., `"14 Slot"`, `"Mithril"`, `"Elixir"`, `"Fiery"`) to see which alt(s) know it, its required reagents, and how many crafts your combined account bags, banks, and mail can fund right now.
+- **Smart Mailbox "Suggested Sends" (1-Click Prep):** Added a **`Suggest (N)`** button next to `Alts v` on WoW's Send Mail tab. Automatically scans your bags for BoE recipes an alt can learn now and crafting materials that give uncapped alts Orange or Yellow skill-ups — clicking a suggestion auto-fills `"To:"` and attaches the item stack(s) for review.
+- **Key to Searing Gorge Milestone:** Added the Alliance **Key to Searing Gorge** (item `5396` / quest `3201`) to both the account-wide Milestones grid and per-character Milestones view.

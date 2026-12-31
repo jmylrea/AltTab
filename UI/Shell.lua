@@ -14,7 +14,7 @@ local NAV_ITEMS = {
 	{ id = "attune",      label = "Attune",      desc = "Account-wide Attune progress across raids, dungeons, keys & quests", isVisible = function() return NS:IsAttuneAvailable() end },
 	{ id = "fishtab",     label = "FishTab",     desc = "Account-wide fishing ledger, alt stats & best fishing spots", isVisible = function() return NS:IsFishTabAvailable() end },
 	{ id = "lockouts",    label = "Lockouts",    desc = "Active raid and dungeon lockouts for each character" },
-	{ id = "search",      label = "Search",      desc = "Instant item search across bags, bank, equipped, mail & auctions" },
+	{ id = "search",      label = "Search",      desc = "Instant item & recipe search across bags, bank, mail, auctions & crafts" },
 	{ id = "settings",    label = "Settings",    desc = "Customize appearance, minimap icon & addon behavior" },
 }
 
@@ -532,7 +532,7 @@ function NS:CreateShell()
 
 	local placeholder = NS:CreateText(searchWrap, 11, Theme.TEXT_DIM, "LEFT")
 	placeholder:SetPoint("LEFT", searchWrap, "LEFT", 10, 0)
-	placeholder:SetText("Search items across alts...")
+	placeholder:SetText("Search items & recipes...")
 
 	local clearBtn = CreateFrame("Button", nil, searchWrap)
 	clearBtn:SetSize(20, 20)
@@ -1381,6 +1381,8 @@ local PROF_SHORT_LABELS = {
 
 local mailPickerBtn = nil
 local mailPickerMenu = nil
+local mailSuggestBtn = nil
+local mailSuggestMenu = nil
 
 local function FormatAltMailMeta(char)
 	local profParts = {}
@@ -1419,6 +1421,13 @@ local function GetMailableAlts()
 		end
 	end
 	return out
+end
+
+local function CloseMailSuggestMenu()
+	if mailSuggestMenu and mailSuggestMenu:IsShown() then
+		mailSuggestMenu:SetScript("OnUpdate", nil)
+		mailSuggestMenu:Hide()
+	end
 end
 
 local function CloseMailPickerMenu()
@@ -1468,6 +1477,7 @@ local function OpenMailPickerMenu()
 		CloseMailPickerMenu()
 		return
 	end
+	CloseMailSuggestMenu()
 
 	local alts = GetMailableAlts()
 	for _, r in ipairs(m.rows) do r:Hide() end
@@ -1568,6 +1578,342 @@ local function OpenMailPickerMenu()
 	m:Show()
 end
 
+-- Smart Mailbox "Suggested Sends" (BoE recipes an alt can learn now + Orange/Yellow skill-up mats)
+local function IsBagSlotBound(bagID, slot, info, ttData)
+	if info and info.isBound then return true end
+	if ttData and type(ttData.lines) == "table" then
+		local soulbound = (ITEM_SOULBOUND or "Soulbound"):lower()
+		local bop = (ITEM_BIND_ON_PICKUP or "Binds when picked up"):lower()
+		local questBind = (ITEM_BIND_QUEST or "Quest Item"):lower()
+		for i = 2, math.min(#ttData.lines, 6) do
+			local txt = ttData.lines[i] and ttData.lines[i].leftText
+			if type(txt) == "string" and txt ~= "" then
+				local lower = txt:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):lower()
+				if lower == soulbound or lower == bop or lower == questBind then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
+local function CollectMailSuggestions()
+	local alts = GetMailableAlts()
+	if #alts == 0 then return {} end
+
+	local curGUID = NS:GetCurrentGUID()
+	local bagItems = {}
+	local bagOrder = {}
+
+	for bagID = 0, 5 do
+		local numSlots = C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerNumSlots(bagID) or 0
+		for slot = 1, numSlots do
+			local info = C_Container.GetContainerItemInfo(bagID, slot)
+			if info and info.itemID and not info.isLocked and not info.isBound then
+				local itemID = info.itemID
+				local ttData = (C_TooltipInfo and C_TooltipInfo.GetBagItem) and C_TooltipInfo.GetBagItem(bagID, slot) or nil
+				if not IsBagSlotBound(bagID, slot, info, ttData) then
+					local bucket = bagItems[itemID]
+					if not bucket then
+						local name = NS:GetCachedItemName(itemID, info.hyperlink)
+						if (not name or name == "") and C_Item and C_Item.GetItemNameByID then
+							name = C_Item.GetItemNameByID(itemID)
+						end
+						local icon = info.iconFileID
+							or (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(itemID))
+							or "Interface\\Icons\\INV_Misc_QuestionMark"
+						local recipeInfo = NS.ExtractRecipeInfo and NS:ExtractRecipeInfo(itemID, ttData) or nil
+						bucket = {
+							id = itemID,
+							name = (name and name ~= "") and name or ("Item #" .. tostring(itemID)),
+							icon = icon,
+							quality = info.quality or 1,
+							link = info.hyperlink,
+							recipeInfo = recipeInfo,
+							totalCount = 0,
+							slots = {},
+						}
+						bagItems[itemID] = bucket
+						table.insert(bagOrder, bucket)
+					end
+					local cnt = info.stackCount or 1
+					bucket.totalCount = bucket.totalCount + cnt
+					table.insert(bucket.slots, { bagID = bagID, slot = slot, count = cnt })
+				end
+			end
+		end
+	end
+
+	local suggestions = {}
+	for _, item in ipairs(bagOrder) do
+		if item.recipeInfo and NS.GetCharProfessionRank and NS.CharKnowsRecipe then
+			local rInfo = item.recipeInfo
+			for _, alt in ipairs(alts) do
+				local rank = NS:GetCharProfessionRank(alt, rInfo.profKey)
+				if rank ~= nil and rank >= rInfo.reqSkill and not NS:CharKnowsRecipe(alt, rInfo, curGUID) then
+					table.insert(suggestions, {
+						kind = "recipe",
+						priority = 1,
+						alt = alt,
+						item = item,
+						profName = rInfo.profession,
+						rank = rank,
+						reqSkill = rInfo.reqSkill,
+						attachSlots = { item.slots[1] },
+						attachCount = 1,
+						badge = string.format("|cff00d99bLearn|r |cff8892a4(%s %d)|r", rInfo.profession, rank),
+						detail = string.format("BoE %s recipe (Req %d) — %s can learn it now at skill %d!", rInfo.profession, rInfo.reqSkill, alt.name, rank),
+					})
+				end
+			end
+		elseif not item.recipeInfo and NS.CollectMaterialSkillUpUsers then
+			local users = NS:CollectMaterialSkillUpUsers(alts, item.id, true)
+			for _, u in ipairs(users) do
+				if not u.isCapped then
+					local dHex = (NS.RECIPE_DIFF_HEX and NS.RECIPE_DIFF_HEX[u.diff]) or "ffd200"
+					local diffWord = (u.diff == 1) and "Orange" or "Yellow"
+					table.insert(suggestions, {
+						kind = "material",
+						priority = (u.diff == 1) and 2 or 3,
+						alt = u.char,
+						item = item,
+						profName = u.profName,
+						rank = u.rank,
+						diff = u.diff,
+						recipeName = u.recipeName,
+						attachSlots = item.slots,
+						attachCount = item.totalCount,
+						badge = string.format("|cff%s%s %d|r", dHex, u.profName, u.rank),
+						detail = string.format("%s skill-up for %s (%s %d/%d)", diffWord, u.recipeName or "Recipe", u.profName, u.rank, u.maxRank or 300),
+					})
+				end
+			end
+		end
+	end
+
+	table.sort(suggestions, function(a, b)
+		if a.priority ~= b.priority then return a.priority < b.priority end
+		if (a.alt.name or "") ~= (b.alt.name or "") then return (a.alt.name or "") < (b.alt.name or "") end
+		return (a.item.name or "") < (b.item.name or "")
+	end)
+
+	return suggestions
+end
+
+local function UpdateMailSuggestButtonLabel()
+	if not mailSuggestBtn or not mailSuggestBtn:IsShown() then return end
+	local count = #CollectMailSuggestions()
+	if count > 0 then
+		mailSuggestBtn.label:SetText(string.format("Suggest |cff00d99b(%d)|r", count))
+		mailSuggestBtn:SetWidth(84)
+	else
+		mailSuggestBtn.label:SetText("|cff8892a4Suggest|r")
+		mailSuggestBtn:SetWidth(60)
+	end
+end
+
+local function ApplyMailSuggestion(sug)
+	if not sug or not sug.alt or not sug.item then return end
+	if not _G.SendMailFrame or not _G.SendMailFrame:IsShown() then return end
+
+	local nameBox = _G.SendMailNameEditBox
+	local curTo = (nameBox and nameBox.GetText and nameBox:GetText() or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	local hasExistingAtt = false
+	for a = 1, (ATTACHMENTS_MAX_SEND or 12) do
+		if GetSendMailItem and GetSendMailItem(a) then
+			hasExistingAtt = true
+			break
+		end
+	end
+
+	if hasExistingAtt and curTo ~= "" and curTo:lower() ~= (sug.alt.name or ""):lower() then
+		NS:Print(string.format("Send or clear your current attachments to %s before prepping mail for %s.", curTo, sug.alt.name))
+		return
+	end
+
+	if nameBox and nameBox.SetText then
+		nameBox:SetText(sug.alt.name or "")
+	end
+
+	local attachedStacks = 0
+	for _, s in ipairs(sug.attachSlots or {}) do
+		local freeSlot = nil
+		for a = 1, (ATTACHMENTS_MAX_SEND or 12) do
+			if not (GetSendMailItem and GetSendMailItem(a)) then
+				freeSlot = a
+				break
+			end
+		end
+		if not freeSlot then break end
+
+		local info = C_Container and C_Container.GetContainerItemInfo and C_Container.GetContainerItemInfo(s.bagID, s.slot)
+		if info and info.itemID == sug.item.id and not info.isLocked then
+			if ClearCursor then ClearCursor() end
+			C_Container.PickupContainerItem(s.bagID, s.slot)
+			if ClickSendMailItemButton then
+				ClickSendMailItemButton(freeSlot)
+			end
+			if ClearCursor then ClearCursor() end
+			attachedStacks = attachedStacks + 1
+		end
+	end
+
+	if attachedStacks > 0 then
+		C_Timer.After(0.15, UpdateMailSuggestButtonLabel)
+	end
+end
+
+local function OpenMailSuggestMenu()
+	if not mailSuggestBtn then return end
+	if not mailSuggestMenu then
+		local m = CreateFrame("Frame", "AltTabMailSuggestMenu", UIParent)
+		m:SetFrameStrata("FULLSCREEN_DIALOG")
+		m:SetFrameLevel(120)
+		m:SetClampedToScreen(true)
+		m:EnableMouse(true)
+		NS:ApplySolidBG(m, Theme.BG_MAIN)
+		NS:ApplyBorder(m, Theme.BORDER_FOCUS, 1)
+
+		m.hdr = NS:CreateText(m, 10, Theme.ACCENT, "LEFT")
+		m.hdr:SetPoint("TOPLEFT", m, "TOPLEFT", 10, -8)
+		m.hdr:SetText("SUGGESTED SENDS (1-CLICK PREP)")
+
+		local div = m:CreateTexture(nil, "BORDER")
+		div:SetTexture("Interface\\Buttons\\WHITE8x8")
+		div:SetVertexColor(Theme.BORDER_SUBTLE[1], Theme.BORDER_SUBTLE[2], Theme.BORDER_SUBTLE[3], Theme.BORDER_SUBTLE[4])
+		div:SetPoint("TOPLEFT", m, "TOPLEFT", 8, -24)
+		div:SetPoint("TOPRIGHT", m, "TOPRIGHT", -8, -24)
+		div:SetHeight(1)
+
+		m.emptyFS = NS:CreateText(m, 11, Theme.TEXT_MUTED, "CENTER")
+		m.emptyFS:SetPoint("LEFT", m, "LEFT", 14, -10)
+		m.emptyFS:SetPoint("RIGHT", m, "RIGHT", -14, -10)
+		m.emptyFS:SetText("No BoE recipes or Orange/Yellow skill-up mats in your bags for your alts right now.")
+		m.emptyFS:Hide()
+
+		m.scrollWrap = NS:CreateScrollContainer(m)
+		m.scrollWrap:SetPoint("TOPLEFT", m, "TOPLEFT", 4, -27)
+		m.scrollWrap:SetPoint("BOTTOMRIGHT", m, "BOTTOMRIGHT", -2, 4)
+		m.rows = {}
+		m:Hide()
+		mailSuggestMenu = m
+	end
+
+	local m = mailSuggestMenu
+	if m:IsShown() then
+		CloseMailSuggestMenu()
+		return
+	end
+	CloseMailPickerMenu()
+
+	local list = CollectMailSuggestions()
+	for _, r in ipairs(m.rows) do r:Hide() end
+
+	local menuW = 370
+	local rowH = 34
+	if #list == 0 then
+		m.emptyFS:Show()
+		m.scrollWrap:Hide()
+		m:SetSize(menuW, 84)
+	else
+		m.emptyFS:Hide()
+		m.scrollWrap:Show()
+		local y = 0
+		for i, sug in ipairs(list) do
+			local row = m.rows[i]
+			if not row then
+				row = CreateFrame("Button", nil, m.scrollWrap.content)
+				row:SetHeight(rowH)
+				row.bg = NS:ApplySolidBG(row, Theme.BG_ROW_ALT)
+
+				row.icon = row:CreateTexture(nil, "ARTWORK")
+				row.icon:SetSize(22, 22)
+				row.icon:SetPoint("LEFT", 8, 0)
+				row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+				row.badgeFS = NS:CreateText(row, 10, Theme.ACCENT, "RIGHT")
+				row.badgeFS:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+				row.badgeFS:SetWidth(116)
+				row.badgeFS:SetWordWrap(false)
+
+				row.itemFS = NS:CreateText(row, 11, Theme.TEXT_PRIMARY, "LEFT")
+				row.itemFS:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 7, 1)
+				row.itemFS:SetPoint("RIGHT", row.badgeFS, "LEFT", -6, 0)
+				row.itemFS:SetWordWrap(false)
+
+				row.altFS = NS:CreateText(row, 10, Theme.TEXT_MUTED, "LEFT")
+				row.altFS:SetPoint("BOTTOMLEFT", row.icon, "BOTTOMRIGHT", 7, -1)
+				row.altFS:SetPoint("RIGHT", row.badgeFS, "LEFT", -6, 0)
+				row.altFS:SetWordWrap(false)
+
+				m.rows[i] = row
+			end
+
+			row:ClearAllPoints()
+			row:SetPoint("TOPLEFT", m.scrollWrap.content, "TOPLEFT", 0, -y)
+			row:SetPoint("TOPRIGHT", m.scrollWrap.content, "TOPRIGHT", 0, -y)
+
+			local baseAlpha = (i % 2 == 0) and 0.50 or 0.18
+			row.bg:SetVertexColor(Theme.BG_ROW_ALT[1], Theme.BG_ROW_ALT[2], Theme.BG_ROW_ALT[3], baseAlpha)
+			row.icon:SetTexture(sug.item.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+
+			local r, g, b = C_Item.GetItemQualityColor(sug.item.quality or 1)
+			local qtyStr = (sug.attachCount and sug.attachCount > 1) and (" |cffffffffx" .. sug.attachCount .. "|r") or ""
+			row.itemFS:SetTextColor(r, g, b, 1)
+			row.itemFS:SetText((sug.item.name or "Item") .. qtyStr)
+			row.altFS:SetText("|cff8892a4->|r " .. NS:ColorizeClass(sug.alt.name, sug.alt.classFile))
+			row.badgeFS:SetText(sug.badge or "")
+
+			row:SetScript("OnEnter", function(self)
+				self.bg:SetVertexColor(Theme.BG_ROW_HOVER[1], Theme.BG_ROW_HOVER[2], Theme.BG_ROW_HOVER[3], 0.90)
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				GameTooltip:AddDoubleLine(sug.item.name .. ((sug.attachCount > 1) and (" x" .. sug.attachCount) or ""), NS:ColorizeClass(sug.alt.name, sug.alt.classFile))
+				if sug.detail then
+					GameTooltip:AddLine(sug.detail, 0.88, 0.91, 0.95, true)
+				end
+				if sug.alt.bagSlots and sug.alt.bagSlots > 0 then
+					GameTooltip:AddDoubleLine("Recipient Free Bags:", string.format("%d / %d", sug.alt.bagFree or 0, sug.alt.bagSlots), 0.65, 0.70, 0.78, 1, 1, 1)
+				end
+				GameTooltip:AddLine(" ")
+				GameTooltip:AddLine("Click to fill \"To:\" & attach stack(s)", 0.0, 0.85, 0.61)
+				GameTooltip:Show()
+			end)
+			row:SetScript("OnLeave", function(self)
+				self.bg:SetVertexColor(Theme.BG_ROW_ALT[1], Theme.BG_ROW_ALT[2], Theme.BG_ROW_ALT[3], baseAlpha)
+				GameTooltip:Hide()
+			end)
+			row:SetScript("OnClick", function()
+				GameTooltip:Hide()
+				CloseMailSuggestMenu()
+				ApplyMailSuggestion(sug)
+			end)
+
+			row:Show()
+			y = y + rowH
+		end
+
+		local visibleRows = math.min(#list, 9)
+		m:SetSize(menuW, 33 + visibleRows * rowH)
+		m.scrollWrap:UpdateScroll(y)
+	end
+
+	m:ClearAllPoints()
+	m:SetPoint("TOPLEFT", mailSuggestBtn, "BOTTOMLEFT", 0, -3)
+	m:SetScript("OnUpdate", function(self)
+		if not mailSuggestBtn:IsVisible() then
+			CloseMailSuggestMenu()
+			return
+		end
+		if IsMouseButtonDown("LeftButton") or IsMouseButtonDown("RightButton") then
+			if not self:IsMouseOver() and not mailSuggestBtn:IsMouseOver() then
+				CloseMailSuggestMenu()
+			end
+		end
+	end)
+	m:Show()
+end
+
 function NS:UpdateMailPickerVisibility()
 	if not mailPickerBtn then
 		if AltTabDB and AltTabDB.settings and AltTabDB.settings.showMailPicker ~= false then
@@ -1577,8 +1923,13 @@ function NS:UpdateMailPickerVisibility()
 	end
 	local show = not (AltTabDB and AltTabDB.settings and AltTabDB.settings.showMailPicker == false)
 	mailPickerBtn:SetShown(show)
+	if mailSuggestBtn then
+		mailSuggestBtn:SetShown(show)
+		if show then UpdateMailSuggestButtonLabel() end
+	end
 	if not show then
 		CloseMailPickerMenu()
+		CloseMailSuggestMenu()
 	end
 end
 
@@ -1615,13 +1966,63 @@ function NS:TryAttachMailPicker()
 	end)
 
 	mailPickerBtn = btn
+
+	-- Smart "Suggest" button placed right next to the recipient box / Alts v button
+	local sBtn = CreateFrame("Button", nil, sendFrame)
+	sBtn:SetSize(64, 18)
+	sBtn:SetPoint("LEFT", nameBox, "RIGHT", 6, 0)
+	sBtn:SetFrameLevel((nameBox:GetFrameLevel() or 5) + 4)
+	sBtn.bg = NS:ApplySolidBG(sBtn, Theme.BG_CARD)
+	sBtn.border = NS:ApplyBorder(sBtn, Theme.BORDER)
+	sBtn.label = NS:CreateText(sBtn, 10, Theme.ACCENT, "CENTER")
+	sBtn.label:SetPoint("CENTER", 0, 0)
+	sBtn.label:SetText("Suggest")
+
+	sBtn:SetScript("OnEnter", function(self)
+		self.bg:SetVertexColor(Theme.BG_ROW_HOVER[1], Theme.BG_ROW_HOVER[2], Theme.BG_ROW_HOVER[3], 0.95)
+		self.border:SetColor(Theme.BORDER_FOCUS)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine("AltTab Suggested Sends", 1, 0.82, 0)
+		GameTooltip:AddLine("Scans your bags for BoE recipes an alt can learn now or Orange/Yellow skill-up mats. Click any suggestion to auto-fill \"To:\" and attach it.", 0.85, 0.88, 0.92, true)
+		GameTooltip:Show()
+	end)
+	sBtn:SetScript("OnLeave", function(self)
+		self.bg:SetVertexColor(Theme.BG_CARD[1], Theme.BG_CARD[2], Theme.BG_CARD[3], Theme.BG_CARD[4])
+		self.border:SetColor(Theme.BORDER)
+		GameTooltip:Hide()
+	end)
+	sBtn:SetScript("OnClick", function()
+		OpenMailSuggestMenu()
+	end)
+
+	mailSuggestBtn = sBtn
 	NS:UpdateMailPickerVisibility()
 end
 
 NS:RegisterEvent("MAIL_SHOW", function()
 	NS:TryAttachMailPicker()
+	C_Timer.After(0.2, UpdateMailSuggestButtonLabel)
+end)
+
+NS:RegisterEvent("SEND_MAIL_ITEM_CHANGED", function()
+	if mailSuggestBtn and mailSuggestBtn:IsShown() then
+		UpdateMailSuggestButtonLabel()
+	end
+end)
+
+NS:RegisterEvent("MAIL_SEND_SUCCESS", function()
+	if mailSuggestBtn and mailSuggestBtn:IsShown() then
+		C_Timer.After(0.25, UpdateMailSuggestButtonLabel)
+	end
+end)
+
+NS:RegisterEvent("BAG_UPDATE_DELAYED", function()
+	if mailSuggestBtn and mailSuggestBtn:IsShown() then
+		UpdateMailSuggestButtonLabel()
+	end
 end)
 
 NS:RegisterEvent("MAIL_CLOSED", function()
 	CloseMailPickerMenu()
+	CloseMailSuggestMenu()
 end)
